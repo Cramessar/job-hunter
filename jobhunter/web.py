@@ -18,6 +18,7 @@ from . import config
 from . import help as guide
 from . import insights
 from . import skills as sk
+from . import sources
 from .letters import draft_letters
 from .resume import US_STATES, extract_text, parse_resume
 from .search import run_search
@@ -201,12 +202,46 @@ allow automated searching, so only their federal jobs show.</p></div>
 
 <details class="card"><summary><b>Optional: more job sources (free API keys)</b></summary>
 <p class="mute">Adzuna covers jobs at local employers in any US city, which is the best source for on-site and hybrid roles.
-Get a free key at developer.adzuna.com. USAJOBS lists US government jobs; get a key at developer.usajobs.gov.</p><div class="grid">
+Get a free key at developer.adzuna.com.</p>
+<p><b>USAJOBS (US federal government jobs): {"On" if k.get("usajobs_enabled") and k.get("usajobs_key") else "Off"}.</b>
+It needs a little extra setup: your own free API key. <a href="/usajobs">Set up USAJOBS</a></p><div class="grid">
 <div><label>Adzuna app ID</label>{inp("adzuna_app_id", k.get("adzuna_app_id"))}</div><div><label>Adzuna app key</label>{inp("adzuna_app_key", k.get("adzuna_app_key"))}</div>
-<div><label>USAJOBS email</label>{inp("usajobs_email", k.get("usajobs_email"))}</div><div><label>USAJOBS key</label>{inp("usajobs_key", k.get("usajobs_key"))}</div>
 <div><label>The Muse key (optional, raises its rate limit)</label>{inp("themuse_key", k.get("themuse_key"))}</div></div></details>
 <div class="btns"><button class="p">Save profile</button></div></form>"""
     return shell("My profile", body)
+
+
+def usajobs_page(p, flash=""):
+    """Step-by-step setup for the optional USAJOBS (federal jobs) search."""
+    k = p.get("api_keys") or {}
+    on = bool(k.get("usajobs_enabled"))
+    ready = bool(k.get("usajobs_email") and k.get("usajobs_key"))
+    status = ("On" if on and ready else "Off (add your key first)" if on else "Off")
+    body = f"""{flash_html(flash)}
+<div class="card"><h2 style="margin-top:0">Set up USAJOBS (federal government jobs)</h2>
+<p>USAJOBS is the official site for US federal jobs. Searching it needs a little extra setup: <b>your own free API key</b>.
+Each person who uses Job Hunter requests their own key; keys aren't shared. Your key is saved only in your
+<code>my-data</code> folder on this computer, which is never uploaded to GitHub.</p>
+<p><b>Status: {status}</b></p>
+<ol>
+<li><b>Request a key.</b> Open <a href="https://developer.usajobs.gov/apirequest/" target="_blank" rel="noopener">developer.usajobs.gov/apirequest</a>,
+fill in your name and email, and submit. It's free.</li>
+<li><b>Check your email.</b> USAJOBS emails you the key, usually within minutes. Check spam if it doesn't arrive.</li>
+<li><b>Enter it below</b> with <b>the same email you used to request it</b>. USAJOBS checks that the two match.</li>
+<li><b>Turn on USAJOBS search</b>, then click <b>Save</b>.</li>
+<li><b>Click Test my key.</b> Job Hunter runs one small search and tells you whether USAJOBS accepted it.</li>
+<li><b>Search for new jobs</b> from the Jobs page. Federal matches say "usajobs" next to the company. You apply on
+USAJOBS itself, which signs you in with Login.gov; Job Hunter never submits anything for you.</li>
+</ol>
+<p class="mute">Pick a state under <b>Government jobs</b> in <a href="/settings">My profile</a> to also get federal
+jobs located in that state.</p>
+<form method="post" action="/usajobs"><div class="grid">
+<div><label>Email you requested the key with</label><input type="email" name="usajobs_email" value="{esc(k.get("usajobs_email") or "")}"></div>
+<div><label>USAJOBS API key</label><input type="password" name="usajobs_key" value="{esc(k.get("usajobs_key") or "")}" autocomplete="off"></div></div>
+<div class="checks"><label><input type="checkbox" name="usajobs_enabled" value="1"{" checked" if on else ""}> Turn on USAJOBS search</label></div>
+<div class="btns"><button class="p">Save</button></div></form>
+<div class="btns">{post_btn("/usajobs/test", {}, "Test my key")}</div></div>"""
+    return shell("USAJOBS setup", body, page="usajobs")
 
 
 def apply_parsed(p, parsed, overwrite_empty_only):
@@ -251,7 +286,7 @@ def save_settings_form(p, f):
     s["min_match"] = num((f.get("min_match") or [""])[0], 40)
     g = (f.get("gov_state") or [""])[0].strip().upper()
     s["gov_state"] = g if g in US_STATES else ""
-    for key in ("adzuna_app_id", "adzuna_app_key", "usajobs_email", "usajobs_key", "themuse_key"):
+    for key in ("adzuna_app_id", "adzuna_app_key", "themuse_key"):     # USAJOBS has its own page: /usajobs
         p.setdefault("api_keys", {})[key] = (f.get(key) or [""])[0].strip()
     return p
 
@@ -653,6 +688,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(skills_page(p, g("scope", "active") if g("scope") in SCOPES else "active", days))
         if u.path == "/progress":
             return self._send(progress_page(p, g("m")))
+        if u.path == "/usajobs":
+            return self._send(usajobs_page(p, g("m")))
         if u.path == "/answers":
             return self._send(answers_page(g("m")))
         if u.path == "/":
@@ -691,6 +728,21 @@ class Handler(BaseHTTPRequestHandler):
             config.save_profile(p)
             dropped = rescore(p)
             return self._redirect("/settings", "Saved." + (f" Removed {dropped} jobs that no longer fit." if dropped else ""))
+        if self.path == "/usajobs":
+            k = p.setdefault("api_keys", {})
+            k["usajobs_email"], k["usajobs_key"] = g("usajobs_email").strip(), g("usajobs_key").strip()
+            k["usajobs_enabled"] = bool(g("usajobs_enabled"))
+            config.save_profile(p)
+            msg = ("Saved. USAJOBS search is on. Click Test my key to check it." if k["usajobs_enabled"] and k["usajobs_key"]
+                   else "Saved. USAJOBS search is on, but it won't run until you add your key." if k["usajobs_enabled"]
+                   else "Saved. USAJOBS search is off.")
+            return self._redirect("/usajobs", msg)
+        if self.path == "/usajobs/test":
+            k = p.get("api_keys") or {}
+            ok, msg = sources.usajobs_test(k.get("usajobs_email"), k.get("usajobs_key"))
+            if ok and not k.get("usajobs_enabled"):
+                msg += " USAJOBS search is still off: tick Turn on USAJOBS search and click Save."
+            return self._redirect("/usajobs", msg)
         if self.path == "/resume/remove":
             p["resumes"] = [r for r in p.get("resumes") or [] if r["file"] != g("file")]
             config.save_profile(p)

@@ -245,6 +245,25 @@ def _usajobs_item(item, seen):
                (lo, hi), hint)
 
 
+def usajobs_test(email, key):
+    """One small USAJOBS search to check a key. Returns (ok, message)."""
+    if not (email and key):
+        return False, "Enter both the email you requested the key with and the key itself."
+    headers = {"Host": "data.usajobs.gov", "User-Agent": email, "Authorization-Key": key}
+    params = {"PositionTitle": "IT Specialist", "WhoMayApply": "public", "ResultsPerPage": 1}
+    try:
+        data = http_json("https://data.usajobs.gov/api/search?" + urllib.parse.urlencode(params), headers=headers)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return False, ("USAJOBS didn't accept the key. Check that the email is exactly the one you requested "
+                           "the key with, and that the key was copied in full.")
+        return False, f"USAJOBS answered with an error (HTTP {e.code}). Try again in a few minutes."
+    except Exception as e:
+        return False, f"Couldn't reach USAJOBS ({type(e).__name__}). Check your internet connection."
+    n = (data.get("SearchResult") or {}).get("SearchResultCountAll", 0)
+    return True, f"It works: USAJOBS has {n} open IT Specialist jobs right now."
+
+
 def src_usajobs(q):
     """US federal jobs from the official USAJOBS Search API (free key: developer.usajobs.gov).
     Only jobs open to the public are asked for. Remote jobs come from a nationwide remote-only search;
@@ -433,7 +452,7 @@ def fetch_all(profile, log=print):
     tasks += [("The Muse", src_themuse, q)]
     if q["keys"].get("adzuna_app_id"):
         tasks.append(("Adzuna", src_adzuna, q))
-    if q["keys"].get("usajobs_key"):
+    if q["keys"].get("usajobs_enabled") and q["keys"].get("usajobs_key"):
         tasks.append(("USAJOBS", src_usajobs, q))
     tasks += [(f"Greenhouse/{b}", src_greenhouse, b) for b in comps.get("greenhouse", [])]
     tasks += [(f"Lever/{c}", src_lever, c) for c in comps.get("lever", [])]

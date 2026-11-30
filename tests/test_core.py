@@ -302,6 +302,23 @@ class AppFlowTests(unittest.TestCase):
         self.assertIn("Removed 1 jobs", page)
         self.assertEqual(config.load_profile()["search"]["workplace"], ["remote"])
 
+        # USAJOBS: off by default, set up on its own page, and saving My profile keeps the key.
+        self.assertFalse(config.load_profile()["api_keys"]["usajobs_enabled"])
+        self.assertIn("Request a key", self.get("/usajobs"))
+        form = urllib.parse.urlencode({"usajobs_email": "jordan@example.com", "usajobs_key": "abc",
+                                       "usajobs_enabled": "1"}).encode()
+        self.assertIn("USAJOBS search is on", self.post("/usajobs", form, "application/x-www-form-urlencoded"))
+        self.post("/settings", urllib.parse.urlencode({"first_name": "Jordan", "workplace": "remote"}).encode(),
+                  "application/x-www-form-urlencoded")
+        k = config.load_profile()["api_keys"]
+        self.assertEqual((k["usajobs_key"], k["usajobs_enabled"]), ("abc", True))
+        orig = sources.http_json
+        try:
+            sources.http_json = lambda url, **kw: {"SearchResult": {"SearchResultCountAll": 42}}
+            self.assertIn("42 open IT Specialist jobs", self.post("/usajobs/test", b"", "application/x-www-form-urlencoded"))
+        finally:
+            sources.http_json = orig
+
     def test_cross_site_post_blocked(self):
         req = urllib.request.Request(self.base + "/search", data=b"", method="POST",
                                      headers={"Origin": "https://evil.example"})
