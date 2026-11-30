@@ -45,7 +45,7 @@ nav a.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}nav .lab{
 .why{font-size:13px;color:var(--mute);margin-top:4px}.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 button,.b{font:inherit;font-size:14px;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
 button.p,.b.p{background:var(--acc);border-color:var(--acc);color:var(--bg)}
-textarea,input[type=text],input[type=number],input[type=email],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea,input[type=text],input[type=number],input[type=email],input[type=date],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px}textarea.letter{min-height:340px}label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.checks label{display:inline-flex;gap:6px;align-items:center;margin-right:16px;color:var(--ink);font-size:15px}
 pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}
