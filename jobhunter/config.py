@@ -59,6 +59,7 @@ DEFAULT_PROFILE = {
         "exclude_words": ["intern", "internship"],
         "max_age_days": 30,
         "min_match": 40,
+        "gov_state": "",          # state for government jobs (state/city boards + federal jobs there), e.g. "NY"
     },
     "api_keys": {                 # optional extra job sources (free keys)
         "adzuna_app_id": "", "adzuna_app_key": "",

@@ -19,6 +19,7 @@ import urllib.request
 
 from .config import UA, load_companies
 from .locations import workplace
+from .resume import US_STATES
 from .matching import title_score
 
 
@@ -259,6 +260,9 @@ def src_usajobs(q):
         passes.append({"RemoteIndicator": "True"})
     if q["location"] and {"hybrid", "onsite"} & set(q["workplace"]):
         passes.append({"LocationName": q["location"], "Radius": q["radius_miles"]})
+    state = US_STATES.get(q.get("gov_state") or "")
+    if state and {"hybrid", "onsite"} & set(q["workplace"]):
+        passes.append({"LocationName": state})      # federal jobs anywhere in the state picked in Settings
     out, seen = [], set()
     for kw in q["keywords"][:4]:
         for extra in passes:
@@ -415,7 +419,8 @@ def query_from_profile(profile):
     kws = [k for k in (s.get("keywords") or profile.get("target_titles") or []) if k.strip()]
     return {"keywords": kws, "location": loc, "workplace": s.get("workplace") or ["remote"],
             "country": s.get("remote_country") or "US", "radius_miles": int(s.get("radius_miles") or 30),
-            "max_age_days": int(s.get("max_age_days") or 30), "keys": profile.get("api_keys") or {}}
+            "max_age_days": int(s.get("max_age_days") or 30), "keys": profile.get("api_keys") or {},
+            "gov_state": (s.get("gov_state") or "").upper()}
 
 
 def fetch_all(profile, log=print):
@@ -437,6 +442,8 @@ def fetch_all(profile, log=print):
     terms = profile.get("workday_search") or q["keywords"] or targets
     tasks += [(f"Workday/{w.get('name')}", lambda w: src_workday(w, terms, targets), w)
               for w in comps.get("workday", []) if isinstance(w, dict) and w.get("url") and terms]
+    from . import government    # state/city government boards for the state picked in Settings
+    tasks += [(name, lambda fn: fn(), fn) for name, fn in government.tasks(profile, targets)]
     results, failed, boards = [], [], 0
     with cf.ThreadPoolExecutor(max_workers=12) as ex:
         futs = {ex.submit(fn, arg): name for name, fn, arg in tasks}

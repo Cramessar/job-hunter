@@ -19,7 +19,7 @@ from . import help as guide
 from . import insights
 from . import skills as sk
 from .letters import draft_letters
-from .resume import extract_text, parse_resume
+from .resume import US_STATES, extract_text, parse_resume
 from .search import run_search
 from .store import STATUSES, add_manual, db, rescore, salary_str, set_status
 
@@ -133,6 +133,17 @@ def _lines(v):
     return "\n".join(v or [])
 
 
+def gov_state_select(cur):
+    """Drop-down of US states for government jobs; states with a connected state board say so."""
+    from .government import state_boards
+    cur = (cur or "").upper()
+    opts = [f'<option value=""{" selected" if not cur else ""}>None</option>']
+    for code, name in sorted(US_STATES.items(), key=lambda x: x[1]):
+        tag = " (state + federal)" if state_boards(code) else ""
+        opts.append(f'<option value="{code}"{" selected" if code == cur else ""}>{esc(name)}{tag}</option>')
+    return f'<select id="gov_state" name="gov_state">{"".join(opts)}</select>'
+
+
 def settings_page(p, flash=""):
     s = p["search"]
     k = p.get("api_keys") or {}
@@ -162,6 +173,13 @@ Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skill
 <div><label>Minimum yearly pay in USD (0 = any)</label>{inp("min_salary", s.get("min_salary"), "number")}</div>
 <div><label>Ignore listings older than (days)</label>{inp("max_age_days", s.get("max_age_days"), "number")}</div>
 <div><label>Only show jobs with a Match of at least</label>{inp("min_match", s.get("min_match"), "number")}</div></div></div>
+
+<div class="card"><h2 style="margin-top:0">Government jobs</h2>
+<label for="gov_state">State</label>{gov_state_select(s.get("gov_state"))}
+<p class="mute">For the state you pick, Job Hunter searches the state's own job board where it allows automated
+searching (marked "state + federal") and federal jobs located there (USAJOBS, if you've added a key below).
+Government jobs in that state show even outside your area. Other states post on GovernmentJobs.com, which doesn't
+allow automated searching, so only their federal jobs show.</p></div>
 
 <div class="card"><h2 style="margin-top:0">Your skills</h2>
 <label>Comma separated. Add skills you have that your resume doesn't mention yet.</label>
@@ -231,6 +249,8 @@ def save_settings_form(p, f):
     s["min_salary"] = num((f.get("min_salary") or [""])[0])
     s["max_age_days"] = num((f.get("max_age_days") or [""])[0], 30)
     s["min_match"] = num((f.get("min_match") or [""])[0], 40)
+    g = (f.get("gov_state") or [""])[0].strip().upper()
+    s["gov_state"] = g if g in US_STATES else ""
     for key in ("adzuna_app_id", "adzuna_app_key", "usajobs_email", "usajobs_key", "themuse_key"):
         p.setdefault("api_keys", {})[key] = (f.get(key) or [""])[0].strip()
     return p
