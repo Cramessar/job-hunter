@@ -105,6 +105,9 @@ TOURS = {
         ('[data-tour="interviews"]', "Interviews",
          "Type or pick the round you're on (any name works, like Interview 4 or Panel), add the date of "
          "your next interview and keep notes. Setting a round moves the job to Interview."),
+        ('[data-tour="company-notes"]', "Company notes",
+         "What you've learned about this company: research, people you met, what each round covered. Notes "
+         "stay with the company, so you see them in every round and on every job there."),
         ('[data-tour="letter"]', "Cover letter",
          "Edit it here and click Save letter. Pre-fill pastes this text into the form."),
     ],

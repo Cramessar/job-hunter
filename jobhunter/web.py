@@ -21,8 +21,9 @@ from . import skills as sk
 from .letters import draft_letters
 from .resume import extract_text, parse_resume
 from .search import run_search
-from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, add_manual, clean_stage, db, next_stage,
-                    prev_stage, rescore, salary_str, set_interview, set_status)
+from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, add_company_note, add_manual, clean_stage,
+                    company_notes, count_company_notes, db, delete_company_note, next_stage, prev_stage, rescore,
+                    salary_str, set_interview, set_status)
 
 PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
 MAX_UPLOAD = 10 * 1024 * 1024
@@ -296,10 +297,11 @@ def status_buttons(r, f):
         acts = [post_btn("/action", dict(f, do="interview"), "Got an interview", True)]
         if not r["followed_up_at"]:
             acts.append(post_btn("/action", dict(f, do="followed"), "I followed up"))
-        return acts + [post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
+        return acts + [company_notes_link(r), post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "interview":
         return [post_btn("/action", dict(f, do="nextround"), "Next round", True),
                 post_btn("/action", dict(f, do="prevround"), "Back a round"), stage_quick(r, f.get("back", "/")),
+                company_notes_link(r),
                 post_btn("/action", dict(f, do="offer"), "Got an offer"),
                 post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "ghosted":
@@ -401,6 +403,46 @@ STAGE_LIST = ('<datalist id="stages">' + "".join(f'<option value="{esc(x)}">' fo
               + "</datalist>")
 
 
+def company_notes_link(r, con=None):
+    """'Company notes (3)' on list cards, linking to the notes on the job page."""
+    n = count_company_notes(con or db(), r["company"])
+    return (f'<a class="b" href="/job?id={urllib.parse.quote(r["id"])}#company-notes">'
+            f'Company notes{f" ({n})" if n else ""}</a>')
+
+
+def note_date(iso):
+    """When a note was saved, as a local date like 'Mon, Nov 30'."""
+    try:
+        return nice_date(dt.datetime.fromisoformat(iso).astimezone().date().isoformat())
+    except (TypeError, ValueError):
+        return ""
+
+
+def company_notes_card(con, r, back):
+    """Running notes about the company: research, people you met, what each round covered."""
+    rows = company_notes(con, r["company"])
+    stage = ((r["interview_stage"] or INTERVIEW_STAGES[1]) if r["status"] == "interview"
+             else "Before interviews" if r["status"] == "applied" else "")
+    items = "".join(
+        f'<div class="card"><div class="mute">{esc(note_date(n["created"]))}'
+        f'{" · " + esc(n["stage"]) if n["stage"] else ""}</div>'
+        f'<div style="white-space:pre-wrap;margin:6px 0">{esc(n["note"] or "")}</div>'
+        f'<form method="post" action="/cnote/delete" onsubmit="return confirm(\'Delete this note?\')">'
+        f'<input type="hidden" name="id" value="{esc(r["id"])}"><input type="hidden" name="nid" value="{n["id"]}">'
+        f'<input type="hidden" name="back" value="{esc(back)}#company-notes"><button>Delete note</button></form></div>'
+        for n in rows)
+    return (f'<div class="card" id="company-notes" data-tour="company-notes"><b>What you\'ve learned about '
+            f'{esc(r["company"] or "this company")}</b> <span class="mute">(kept from one round to the next, and '
+            f'shared by every job at this company)</span>'
+            f'<form method="post" action="/cnote/add"><input type="hidden" name="id" value="{esc(r["id"])}">'
+            f'<input type="hidden" name="back" value="{esc(back)}#company-notes">'
+            f'<textarea name="note" placeholder="Products, culture, people you spoke with, questions they asked, '
+            f'what to prepare next time"></textarea>'
+            f'<label>Round</label><input type="text" class="round" name="stage" list="stages" maxlength="40" '
+            f'value="{esc(stage)}"><div class="btns"><button class="p">Add note</button></div></form>'
+            f'{items or "<p class=mute>No notes yet.</p>"}</div>')
+
+
 def stage_quick(r, back):
     """Small 'Round: [___] Set round' box on list cards, to type any round directly."""
     return (f'<form class="inline" method="post" action="/stage"><input type="hidden" name="id" value="{esc(r["id"])}">'
@@ -429,7 +471,8 @@ def stage_card(r, back):
 
 
 def job_page(p, job_id, flash=""):
-    r = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    con = db()
+    r = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not r:
         return shell("Not found", "<p>Job not found. <a href='/'>Back</a></p>")
     back = f"/job?id={urllib.parse.quote(job_id)}"
@@ -451,7 +494,7 @@ def job_page(p, job_id, flash=""):
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}</div>
-{stage_card(r, back)}{STAGE_LIST}
+{stage_card(r, back)}{company_notes_card(con, r, back)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -677,8 +720,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _redirect(self, to, msg=""):
+        to, hash_, frag = to.partition("#")
         if msg:
             to += ("&" if "?" in to else "?") + "m=" + urllib.parse.quote(msg)
+        to += hash_ + frag
         self.send_response(303)
         self.send_header("Location", to)
         self.end_headers()
@@ -789,6 +834,12 @@ class Handler(BaseHTTPRequestHandler):
             con.commit()
             return self._redirect(f"/job?id={urllib.parse.quote(jid)}", "Saved.")
         back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
+        if self.path == "/cnote/add":
+            ok = add_company_note(con, jid, g("note"), g("stage"), now)
+            return self._redirect(back, "Note saved." if ok else "Type a note first.")
+        if self.path == "/cnote/delete":
+            delete_company_note(con, jid, g("nid"))
+            return self._redirect(back, "Note deleted.")
         if self.path == "/stage":
             # The job page sends round, date and notes; the quick box on the lists sends only the round.
             full = bool(g("full"))

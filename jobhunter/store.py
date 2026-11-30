@@ -65,7 +65,49 @@ def db():
     for col, typ in LATER_COLUMNS.items():
         if col not in have:
             con.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
+    # What you've learned about a company, kept across interview rounds and across jobs at that company.
+    con.execute("""CREATE TABLE IF NOT EXISTS company_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, company_key TEXT, company TEXT, created TEXT,
+        stage TEXT, job_id TEXT, note TEXT)""")
     return con
+
+
+def company_key(name):
+    """'Wealth.com', 'wealth com' and 'Wealth.com, Inc.' all count as the same company."""
+    k = re.sub(r"[^a-z0-9]", "", (name or "").lower())
+    return re.sub(r"(inc|llc|ltd|corp|corporation|co)$", "", k) or k
+
+
+def company_notes(con, company):
+    """Notes about this company, newest first."""
+    return con.execute("SELECT * FROM company_notes WHERE company_key=? ORDER BY created DESC, id DESC",
+                       (company_key(company),)).fetchall()
+
+
+def count_company_notes(con, company):
+    return con.execute("SELECT COUNT(*) FROM company_notes WHERE company_key=?",
+                       (company_key(company),)).fetchone()[0]
+
+
+def add_company_note(con, job_id, note, stage=None, now=None):
+    """Save a note about the company behind this job. Returns False if the job or the note is missing."""
+    r = con.execute("SELECT company FROM jobs WHERE id=?", (job_id,)).fetchone()
+    note = (note or "").strip()
+    if not r or not note:
+        return False
+    now = now or dt.datetime.now(dt.timezone.utc).isoformat()
+    con.execute("INSERT INTO company_notes(company_key, company, created, stage, job_id, note) VALUES (?,?,?,?,?,?)",
+                (company_key(r["company"]), r["company"], now, clean_stage(stage) or None, job_id, note[:20000]))
+    con.commit()
+    return True
+
+
+def delete_company_note(con, job_id, note_id):
+    """Delete a note, but only one about this job's company."""
+    r = con.execute("SELECT company FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if r:
+        con.execute("DELETE FROM company_notes WHERE id=? AND company_key=?", (note_id, company_key(r["company"])))
+        con.commit()
 
 
 def set_status(con, job_id, status, now=None):

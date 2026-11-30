@@ -247,6 +247,25 @@ class AppFlowTests(unittest.TestCase):
         self.assertEqual(store.prev_stage("Interview 1"), "Phone screen")
         self.assertEqual(store.next_stage("Phone screen"), "Interview 1")
 
+        # Company notes: saved with the round, shared by jobs at the same company, deletable.
+        page = self.post("/cnote/add", enc({"id": jid, "back": back + "#company-notes", "stage": "Panel",
+                                            "note": "Uses Okta & Jamf; ask about the on-call rotation"}), form_ct)
+        self.assertIn("Note saved", page)
+        self.assertIn("Uses Okta &amp; Jamf", page)
+        self.assertIn("Company notes (1)", self.get("/?s=interview"))
+        self.assertIn("Type a note first", self.post("/cnote/add", enc({"id": jid, "back": back, "note": " "}),
+                                                     form_ct))
+        con = store.db()
+        con.execute("INSERT INTO jobs (id, source, title, company, location, url, apply_url, status) VALUES "
+                    "('other', 'manual', 'Desktop Support', 'acme, Inc.', 'Remote', 'https://example.com/2', "
+                    "'https://example.com/2', 'applied')")
+        con.commit()
+        self.assertEqual(store.company_key("Acme"), store.company_key("acme, Inc."))
+        self.assertIn("ask about the on-call rotation", self.get("/job?id=other"))
+        nid = store.company_notes(con, "Acme")[0]["id"]
+        self.post("/cnote/delete", enc({"id": jid, "back": back, "nid": nid}), form_ct)
+        self.assertEqual(store.company_notes(con, "Acme"), [])
+
     def test_cross_site_post_blocked(self):
         req = urllib.request.Request(self.base + "/search", data=b"", method="POST",
                                      headers={"Origin": "https://evil.example"})
