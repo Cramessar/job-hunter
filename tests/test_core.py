@@ -132,6 +132,39 @@ class SourceParsingTests(unittest.TestCase):
         finally:
             sources.http_json = orig
 
+    def test_usajobs(self):
+        def item(i, remote, telework, loc):
+            return {"MatchedObjectId": i, "MatchedObjectDescriptor": {
+                "PositionTitle": "IT Specialist (CUSTSPT)", "OrganizationName": "Internal Revenue Service",
+                "PositionURI": f"https://www.usajobs.gov/job/{i}", "ApplyURI": [f"https://www.usajobs.gov/job/{i}?a=1"],
+                "PositionLocation": [{"LocationName": loc}], "PublicationStartDate": "2026-11-25T00:00:00Z",
+                "PositionRemuneration": [{"MinimumRange": "40", "MaximumRange": "50", "RateIntervalCode": "PH"}],
+                "UserArea": {"Details": {"JobSummary": "Help desk support", "MajorDuties": ["Resolve tickets"],
+                                         "RemoteIndicator": remote, "TeleworkEligible": telework}}}}
+        urls = []
+
+        def fake(url, **kw):
+            urls.append(url)
+            if "RemoteIndicator=True" in url:
+                return {"SearchResult": {"SearchResultItems": [item("1", True, False, "Anywhere in the U.S.")]}}
+            return {"SearchResult": {"SearchResultItems": [item("1", True, False, "x"),
+                                                           item("2", False, True, "New York, New York")]}}
+        orig = sources.http_json
+        try:
+            sources.http_json = fake
+            q = {"keys": {"usajobs_email": "a@example.com", "usajobs_key": "k"}, "keywords": ["help desk"],
+                 "workplace": ["remote", "hybrid"], "location": "New York, NY", "radius_miles": 30, "max_age_days": 30}
+            got = sources.src_usajobs(q)
+        finally:
+            sources.http_json = orig
+        self.assertEqual(len(got), 2)                          # same job from both searches kept once
+        self.assertTrue(all("WhoMayApply=public" in u for u in urls))
+        self.assertEqual([j["workplace"] for j in got], ["remote", "hybrid"])
+        self.assertEqual(got[0]["location"], "Remote, United States")
+        self.assertEqual((got[0]["salary_min"], got[0]["salary_max"]), (83200, 104000))
+        self.assertIn("Resolve tickets", got[0]["description"])
+        self.assertEqual(sources.src_usajobs(dict(q, keys={})), [])
+
     def test_salary(self):
         self.assertEqual(sources.parse_salary("$35/hr"), (72800, 72800))
         self.assertEqual(sources.parse_salary("$60k - $80k"), (60000, 80000))

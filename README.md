@@ -28,7 +28,7 @@ Job Hunter only uses official public APIs and companies' own public job boards. 
 | The Muse | Jobs in your city, plus remote jobs | No |
 | Remotive, RemoteOK, Himalayas, Jobicy | Remote jobs | No |
 | [Adzuna](https://developer.adzuna.com/) | Jobs at local employers in any US city, within a distance you choose. The best source for on-site and hybrid work. | Free |
-| [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs | Free |
+| [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs open to the public: remote jobs nationwide, plus hybrid and on-site jobs within your distance. Telework-eligible jobs count as hybrid. You apply on USAJOBS, which signs you in with Login.gov. Request a free key at [developer.usajobs.gov/apirequest](https://developer.usajobs.gov/apirequest/) and enter it with the same email under API keys. | Free |
 
 To add a single job you found yourself, paste its link into **Add a job you found yourself** on the Jobs page. Job Hunter reads the title, company, location, pay and description from the posting (Greenhouse, Lever, Ashby and Workday links always work, and most other career sites do too).
 
