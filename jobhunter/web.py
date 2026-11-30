@@ -46,6 +46,8 @@ button,.b{font:inherit;font-size:14px;padding:6px 12px;border-radius:7px;border:
 button.p,.b.p{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 textarea,input[type=text],input[type=number],input[type=email],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px}textarea.letter{min-height:340px}label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
+.payrow{display:flex;gap:12px;align-items:center}.payrow input[type=range]{flex:1;accent-color:var(--acc)}
+.payrow output{font-weight:600;font-variant-numeric:tabular-nums;min-width:90px;text-align:right}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.checks label{display:inline-flex;gap:6px;align-items:center;margin-right:16px;color:var(--ink);font-size:15px}
 pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}
 .flash{background:var(--acc2);color:var(--acc);padding:8px 12px;border-radius:8px}.warn{background:var(--warn2);color:var(--warn);padding:8px 12px;border-radius:8px}
@@ -133,6 +135,23 @@ def _lines(v):
     return "\n".join(v or [])
 
 
+def fmt_pay(n):
+    return f"${n:,}" if n else "Any pay"
+
+
+def pay_slider(p):
+    """The pay target slider, $0 to $300,000 a year. It's the only place the app takes your pay from."""
+    cur = config.pay_target(p)
+    return (f'<div class="pay" data-tour="pay"><label for="min_salary">Pay target: lowest yearly pay you want (USD)</label>'
+            f'<div class="payrow"><input type="range" id="min_salary" name="min_salary" min="0" max="{config.PAY_MAX}" '
+            f'step="{config.PAY_STEP}" value="{cur}" aria-valuetext="{fmt_pay(cur)}" '
+            "oninput=\"var v=+this.value,t=v?'$'+v.toLocaleString('en-US'):'Any pay';"
+            "document.getElementById('payval').textContent=t;this.setAttribute('aria-valuetext',t)\">"
+            f'<output id="payval" for="min_salary">{fmt_pay(cur)}</output></div>'
+            '<p class="mute" style="font-size:13px;margin:2px 0 10px">Jobs that list pay below this are hidden, pay counts toward the Match score, and '
+            'pre-fill uses it when an application asks for your desired salary. $0 means any pay.</p></div>')
+
+
 def settings_page(p, flash=""):
     s = p["search"]
     k = p.get("api_keys") or {}
@@ -156,10 +175,10 @@ Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skill
 <label>Skip jobs whose title contains (comma separated)</label>{inp("exclude_words", ", ".join(s.get("exclude_words") or []))}
 <label>Work arrangement</label><div class="checks">
 {''.join(f'<label><input type="checkbox" name="workplace" value="{v}"{" checked" if v in wp else ""}> {lab}</label>' for v, lab in (("remote", "Remote"), ("hybrid", "Hybrid"), ("onsite", "On-site")))}</div>
+{pay_slider(p)}
 <div class="grid"><div><label>Your area for hybrid and on-site jobs (City, State)</label>{inp("location", s.get("location"))}</div>
 <div><label>Distance in miles (Adzuna and USAJOBS)</label>{inp("radius_miles", s.get("radius_miles"), "number")}</div>
 <div><label>Remote jobs must be open to people in (country code)</label>{inp("remote_country", s.get("remote_country"))}</div>
-<div><label>Minimum yearly pay in USD (0 = any)</label>{inp("min_salary", s.get("min_salary"), "number")}</div>
 <div><label>Ignore listings older than (days)</label>{inp("max_age_days", s.get("max_age_days"), "number")}</div>
 <div><label>Only show jobs with a Match of at least</label>{inp("min_match", s.get("min_match"), "number")}</div></div></div>
 
@@ -228,7 +247,7 @@ def save_settings_form(p, f):
     s["location"] = (f.get("location") or [""])[0].strip()
     s["remote_country"] = ((f.get("remote_country") or ["US"])[0].strip() or "US").upper()
     s["radius_miles"] = num((f.get("radius_miles") or [""])[0], 30)
-    s["min_salary"] = num((f.get("min_salary") or [""])[0])
+    s["min_salary"] = max(0, min(config.PAY_MAX, num((f.get("min_salary") or [""])[0])))
     s["max_age_days"] = num((f.get("max_age_days") or [""])[0], 30)
     s["min_match"] = num((f.get("min_match") or [""])[0], 40)
     for key in ("adzuna_app_id", "adzuna_app_key", "usajobs_email", "usajobs_key", "themuse_key"):

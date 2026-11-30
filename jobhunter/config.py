@@ -55,7 +55,7 @@ DEFAULT_PROFILE = {
         "location": "",           # e.g. "New York, NY" (used for hybrid and on-site jobs)
         "radius_miles": 30,       # used by Adzuna; other sources match your metro area
         "remote_country": "US",   # remote jobs must be open to people in this country
-        "min_salary": 0,
+        "min_salary": 0,          # pay target from the slider, $0 to $300,000 a year (0 = any pay)
         "exclude_words": ["intern", "internship"],
         "max_age_days": 30,
         "min_match": 40,
@@ -66,6 +66,22 @@ DEFAULT_PROFILE = {
         "themuse_key": "",
     },
 }
+
+
+PAY_MAX = 300000      # top of the pay target slider (USD a year)
+PAY_STEP = 5000
+
+
+def pay_target(p):
+    """Your yearly pay target in USD, as set with the slider in My profile (0 = any pay).
+
+    This is the one place the app reads your pay from: the search filter, the Match score and the
+    salary that pre-fill types into applications all use it."""
+    try:
+        v = int(float((p or {}).get("search", {}).get("min_salary") or 0))
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(PAY_MAX, v))
 
 
 def _merge(base, over):

@@ -6,6 +6,7 @@ Fit   (0-100): the share of the skills the listing asks for that are on your res
 """
 import re
 
+from . import config
 from . import skills as sk
 from .locations import is_local, remote_ok_for
 
@@ -106,7 +107,7 @@ def score_job(j, profile, rlow):
         score -= 10
         reasons.append(f"asks for {min(asked)}+ years")
     # pay
-    floor = float(s.get("min_salary") or 0)
+    floor = config.pay_target(profile)
     smin, smax = j.get("salary_min"), j.get("salary_max")
     if floor and smax and smax < floor:
         return None
