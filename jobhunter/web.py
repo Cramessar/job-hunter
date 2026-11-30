@@ -21,8 +21,8 @@ from . import skills as sk
 from .letters import draft_letters
 from .resume import extract_text, parse_resume
 from .search import run_search
-from .store import (INTERVIEW_STAGES, STATUSES, add_manual, db, next_stage, rescore, salary_str, set_interview,
-                    set_status)
+from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, add_manual, clean_stage, db, next_stage,
+                    prev_stage, rescore, salary_str, set_interview, set_status)
 
 PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
 MAX_UPLOAD = 10 * 1024 * 1024
@@ -48,7 +48,7 @@ button.p,.b.p{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 textarea,input[type=text],input[type=number],input[type=email],input[type=date],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px}textarea.letter{min-height:340px}label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.checks label{display:inline-flex;gap:6px;align-items:center;margin-right:16px;color:var(--ink);font-size:15px}
-pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}
+pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}input.round{width:9em;margin-right:4px;padding:5px 8px}
 .flash{background:var(--acc2);color:var(--acc);padding:8px 12px;border-radius:8px}.warn{background:var(--warn2);color:var(--warn);padding:8px 12px;border-radius:8px}
 .log{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;color:var(--mute)}
 a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-weight:600}.scroll{overflow-x:auto}
@@ -75,10 +75,10 @@ def search_bar():
 
 
 # Reload the job list every few seconds while a search runs, but never while you're typing or have
-# unsaved text in a box (for example a half-pasted job link).
+# text you typed but haven't saved in a box (for example a half-pasted job link).
 AUTO_REFRESH_JS = """<script>(function(){var done=false;function tick(){if(done)return;var a=document.activeElement;
 var typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-var filled=[].some.call(document.querySelectorAll('textarea,input[type=text],input:not([type])'),function(e){return e.value});
+var filled=[].some.call(document.querySelectorAll('textarea,input[type=text],input:not([type])'),function(e){return e.value!==e.defaultValue});
 if(typing||filled){setTimeout(tick,4000);return;}done=true;location.reload();}
 window.addEventListener('load',function(){setTimeout(tick,4000);});})();</script>"""
 
@@ -299,6 +299,7 @@ def status_buttons(r, f):
         return acts + [post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "interview":
         return [post_btn("/action", dict(f, do="nextround"), "Next round", True),
+                post_btn("/action", dict(f, do="prevround"), "Back a round"), stage_quick(r, f.get("back", "/")),
                 post_btn("/action", dict(f, do="offer"), "Got an offer"),
                 post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "ghosted":
@@ -392,22 +393,35 @@ If a site can't be read, fill in the details below yourself.</p>
             "looking for (title, skills, pay, location). <b>Fit</b> = how many of the listing's skills are on your "
             f"resume. Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
             f"<section class=\"status\" data-tour=\"tabs\"><h3 class=\"sec\">Job Status</h3><nav>{nav}</nav></section>"
-            f"{filt}{''.join(cards)}{add}")
+            f"{filt}{''.join(cards)}{add}{STAGE_LIST}")
     return shell("Job Hunter", body, refresh=running)
+
+
+STAGE_LIST = ('<datalist id="stages">' + "".join(f'<option value="{esc(x)}">' for x in STAGE_SUGGESTIONS)
+              + "</datalist>")
+
+
+def stage_quick(r, back):
+    """Small 'Round: [___] Set round' box on list cards, to type any round directly."""
+    return (f'<form class="inline" method="post" action="/stage"><input type="hidden" name="id" value="{esc(r["id"])}">'
+            f'<input type="hidden" name="back" value="{esc(back)}">'
+            f'<input type="text" class="round" name="stage" list="stages" maxlength="40" '
+            f'value="{esc(r["interview_stage"] or "")}" aria-label="Interview round">'
+            f'<button>Set round</button></form>')
 
 
 def stage_card(r, back):
     """The Interviews card: round, next interview date and notes."""
     if r["status"] not in ("applied", "interview", "offer"):
         return ""
-    cur = r["interview_stage"] or (INTERVIEW_STAGES[1] if r["status"] == "interview" else "")
-    opts = '<option value="">Not interviewing yet</option>' + "".join(
-        f'<option{" selected" if s == cur else ""}>{esc(s)}</option>' for s in INTERVIEW_STAGES)
-    return (f'<div class="card" data-tour="interviews"><b>Interviews</b> <span class="mute">(pick a round to move this '
-            f'job to Interview; add the date of your next one so it shows on your lists)</span>'
+    cur = (r["interview_stage"] or INTERVIEW_STAGES[1]) if r["status"] == "interview" else (r["interview_stage"] or "")
+    return (f'<div class="card" data-tour="interviews"><b>Interviews</b> <span class="mute">(type or pick the round '
+            f"you're at, e.g. Interview 4 or Panel; setting one moves this job to Interview. Add the date of your next "
+            f'one so it shows on your lists)</span>'
             f'<form method="post" action="/stage"><input type="hidden" name="id" value="{esc(r["id"])}">'
-            f'<input type="hidden" name="back" value="{esc(back)}">'
-            f'<label>Round</label><select name="stage">{opts}</select>'
+            f'<input type="hidden" name="back" value="{esc(back)}"><input type="hidden" name="full" value="1">'
+            f'<label>Round</label><input type="text" name="stage" list="stages" maxlength="40" '
+            f'value="{esc(cur)}" placeholder="e.g. Interview 2">'
             f'<label>Next interview</label><input type="date" name="next" value="{esc(r["next_interview"] or "")}">'
             f'<label>Notes (who you met, what they asked, what to prepare)</label>'
             f'<textarea name="notes">{esc(r["interview_notes"] or "")}</textarea>'
@@ -437,7 +451,7 @@ def job_page(p, job_id, flash=""):
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}</div>
-{stage_card(r, back)}
+{stage_card(r, back)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -544,7 +558,8 @@ def progress_page(p, flash=""):
                            f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">'
                            f'{esc(r["title"])}</a></div><div class="mute">{esc(r["company"])} · '
                            f'{esc(stage_text(r))}</div></div><div class="btns">'
-                           f'{act(r, "nextround", "Next round", True)}{act(r, "offer", "Got an offer")}'
+                           f'{act(r, "nextround", "Next round", True)}{act(r, "prevround", "Back a round")}'
+                           f'{stage_quick(r, "/progress")}{act(r, "offer", "Got an offer")}'
                            f'{act(r, "rejected", "Mark rejected")}</div></div>'
                            for r in interviewing) or '<p class="mute">No interviews yet.</p>'))
     rejected = con.execute("SELECT * FROM jobs WHERE status='rejected' ORDER BY closed_at DESC").fetchall()
@@ -565,7 +580,7 @@ Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up mo
 <p class="mute">Applications from {insights.FOLLOW_UP_DAYS}+ days ago that you haven't followed up on. A short, polite note to the
 recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once you've sent it.</p>
 {due_html or '<p class="mute">Nothing due right now.</p>'}
-{interviews_html}{waiting_html}{rejected_html}"""
+{interviews_html}{waiting_html}{rejected_html}{STAGE_LIST}"""
     return shell("Progress", body)
 
 
@@ -775,9 +790,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect(f"/job?id={urllib.parse.quote(jid)}", "Saved.")
         back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
         if self.path == "/stage":
-            stage, nxt = g("stage").strip(), g("next").strip()
-            if stage and stage not in INTERVIEW_STAGES:
-                return self._redirect(back, "Pick a round from the list.")
+            # The job page sends round, date and notes; the quick box on the lists sends only the round.
+            full = bool(g("full"))
+            stage, nxt = clean_stage(g("stage")), g("next").strip()
             if nxt:
                 try:
                     dt.date.fromisoformat(nxt)
@@ -788,8 +803,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._redirect("/", "Job not found.")
             if stage and row["status"] != "interview":
                 set_status(con, jid, "interview", now)
-            set_interview(con, jid, stage, nxt, g("notes").strip(), now)
-            return self._redirect(back, "Interview details saved.")
+            if full:
+                set_interview(con, jid, stage, nxt, g("notes").strip(), now)
+                return self._redirect(back, "Interview details saved.")
+            set_interview(con, jid, stage, now=now)
+            return self._redirect(back, f"Set the round to {stage}." if stage else "Cleared the round.")
         action, msg = g("do"), ""
         if action in STATUSES:
             set_status(con, jid, action, now)
@@ -797,16 +815,21 @@ class Handler(BaseHTTPRequestHandler):
                    "skipped": "Skipped.", "saved": "Saved for later.", "interview": "Nice! Marked as interview.",
                    "offer": "Congratulations! Marked as offer.", "rejected": "Marked as rejected.",
                    "ghosted": "Marked as no reply.", "new": "Moved back to New."}[action]
-        elif action == "nextround":
+        elif action in ("nextround", "prevround"):
             row = con.execute("SELECT company, status, interview_stage FROM jobs WHERE id=?", (jid,)).fetchone()
             if row:
                 if row["status"] != "interview":
                     set_status(con, jid, "interview", now)
-                stage = next_stage(row["interview_stage"]) if row["status"] == "interview" else INTERVIEW_STAGES[1]
-                con.execute("UPDATE jobs SET interview_stage=?, next_interview=NULL, updated=? WHERE id=?",
-                            (stage, now, jid))
+                    stage = INTERVIEW_STAGES[1]
+                else:
+                    cur = row["interview_stage"] or INTERVIEW_STAGES[1]
+                    stage = next_stage(cur) if action == "nextround" else prev_stage(cur)
+                con.execute("UPDATE jobs SET interview_stage=?, updated=? WHERE id=?", (stage, now, jid))
+                if action == "nextround":   # the old date belonged to the round you just finished
+                    con.execute("UPDATE jobs SET next_interview=NULL WHERE id=?", (jid,))
                 con.commit()
-                msg = f"Moved {row['company']} to {stage}. Add the date on the job page."
+                msg = (f"Moved {row['company']} to {stage}. Add the date on the job page." if action == "nextround"
+                       else f"Moved {row['company']} back to {stage}.")
         elif action == "followed":
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()

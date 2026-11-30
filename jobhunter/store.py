@@ -17,11 +17,38 @@ LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at":
 INTERVIEW_STAGES = ["Phone screen", "Interview 1", "Interview 2", "Interview 3", "Final round"]
 
 
+# Extra suggestions for the round box; you can also type any round name.
+STAGE_SUGGESTIONS = INTERVIEW_STAGES + ["Interview 4", "Panel", "Take-home task"]
+
+
+def _stage_number(stage):
+    m = re.fullmatch(r"(?i)\s*(?:interview|round)\s*(\d+)\s*", stage or "")
+    return int(m.group(1)) if m else None
+
+
 def next_stage(stage):
-    """The round after this one; stays on the last round."""
-    if stage not in INTERVIEW_STAGES:
-        return INTERVIEW_STAGES[1]
-    return INTERVIEW_STAGES[min(INTERVIEW_STAGES.index(stage) + 1, len(INTERVIEW_STAGES) - 1)]
+    """One round on: Phone screen -> Interview 1 -> Interview 2 ... (keeps counting past 3)."""
+    n = _stage_number(stage)
+    if n is not None:
+        return f"Interview {n + 1}"
+    if not stage or stage == "Phone screen":
+        return "Interview 1"
+    return "Final round"
+
+
+def prev_stage(stage):
+    """One round back: Interview 2 -> Interview 1 -> Phone screen."""
+    n = _stage_number(stage)
+    if n is not None:
+        return f"Interview {n - 1}" if n > 1 else "Phone screen"
+    if stage == "Final round":
+        return "Interview 3"
+    return "Phone screen"
+
+
+def clean_stage(text):
+    """Any round name you type (e.g. Interview 4, Panel), tidied and kept short."""
+    return re.sub(r"\s+", " ", text or "").strip()[:40]
 
 COLUMNS = """id TEXT PRIMARY KEY, source TEXT, title TEXT, company TEXT, location TEXT, workplace TEXT,
     url TEXT, apply_url TEXT, description TEXT, posted TEXT, salary_min REAL, salary_max REAL,
@@ -61,11 +88,14 @@ def set_status(con, job_id, status, now=None):
     con.commit()
 
 
-def set_interview(con, job_id, stage, next_date, notes, now=None):
-    """Save the interview round, the next interview date (YYYY-MM-DD or "") and notes for a job."""
+def set_interview(con, job_id, stage, next_date=None, notes=None, now=None):
+    """Save the interview round and, when given, the next interview date (YYYY-MM-DD or "") and notes.
+    Leave next_date and notes as None to change only the round."""
     now = now or dt.datetime.now(dt.timezone.utc).isoformat()
-    con.execute("UPDATE jobs SET interview_stage=?, next_interview=?, interview_notes=?, updated=? WHERE id=?",
-                (stage or None, next_date or None, notes or None, now, job_id))
+    con.execute("UPDATE jobs SET interview_stage=?, updated=? WHERE id=?", (stage or None, now, job_id))
+    if next_date is not None or notes is not None:
+        con.execute("UPDATE jobs SET next_interview=?, interview_notes=? WHERE id=?",
+                    (next_date or None, notes or None, job_id))
     con.commit()
 
 

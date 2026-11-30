@@ -214,7 +214,7 @@ class AppFlowTests(unittest.TestCase):
         r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         self.assertEqual((r["status"], r["interview_stage"]), ("interview", "Interview 1"))
         back = "/job?id=" + urllib.parse.quote(jid)
-        page = self.post("/stage", enc({"id": jid, "back": back, "stage": "Interview 2", "next": "2026-12-01",
+        page = self.post("/stage", enc({"id": jid, "back": back, "full": "1", "stage": "Interview 2", "next": "2026-12-01",
                                          "notes": "Met the IT manager"}), form_ct)
         self.assertIn("Interview details saved", page)
         self.assertIn("Interview 2 · next Tue, Dec 1", page)
@@ -228,6 +228,24 @@ class AppFlowTests(unittest.TestCase):
         self.assertEqual((r["interview_stage"], r["next_interview"]), ("Interview 3", None))
         self.assertIn("Interview 3", self.get("/?s=interview"))
         self.assertEqual(store.next_stage("Final round"), "Final round")
+        self.assertEqual(store.next_stage("Interview 3"), "Interview 4")
+
+        # Adjusting rounds by hand: back a round, type any round, keep counting past 3.
+        self.assertIn("back to Interview 2",
+                      self.post("/action", enc({"id": jid, "do": "prevround", "back": "/progress"}), form_ct))
+        self.post("/stage", enc({"id": jid, "back": "/?s=interview", "stage": "  Interview   4 "}), form_ct)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["interview_stage"], r["interview_notes"]), ("Interview 4", "Met the IT manager"))
+        self.post("/action", enc({"id": jid, "do": "nextround", "back": "/"}), form_ct)
+        self.assertIn("Interview 5", self.get("/?s=interview"))
+        self.post("/stage", enc({"id": jid, "back": back, "full": "1", "stage": "Panel", "next": "", "notes": ""}),
+                  form_ct)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["interview_stage"], r["interview_notes"]), ("Panel", None))
+        self.assertEqual(store.next_stage("Panel"), "Final round")
+        self.assertEqual(store.prev_stage("Final round"), "Interview 3")
+        self.assertEqual(store.prev_stage("Interview 1"), "Phone screen")
+        self.assertEqual(store.next_stage("Phone screen"), "Interview 1")
 
     def test_cross_site_post_blocked(self):
         req = urllib.request.Request(self.base + "/search", data=b"", method="POST",
