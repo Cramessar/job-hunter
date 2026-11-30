@@ -147,8 +147,10 @@ class SourceParsingTests(unittest.TestCase):
             urls.append(url)
             if "RemoteIndicator=True" in url:
                 return {"SearchResult": {"SearchResultItems": [item("1", True, False, "Anywhere in the U.S.")]}}
+            guard = item("3", False, False, "Troy, New York")
+            guard["MatchedObjectDescriptor"]["UserArea"]["Details"]["HiringPath"] = ["nguard", "fed-internal-search"]
             return {"SearchResult": {"SearchResultItems": [item("1", True, False, "x"),
-                                                           item("2", False, True, "New York, New York")]}}
+                                                           item("2", False, True, "New York, New York"), guard]}}
         orig = sources.http_json
         try:
             sources.http_json = fake
@@ -157,7 +159,7 @@ class SourceParsingTests(unittest.TestCase):
             got = sources.src_usajobs(q)
         finally:
             sources.http_json = orig
-        self.assertEqual(len(got), 2)                          # same job from both searches kept once
+        self.assertEqual(len(got), 2)      # same job from both searches kept once; Guard-only job left out
         self.assertTrue(all("WhoMayApply=public" in u for u in urls))
         self.assertEqual([j["workplace"] for j in got], ["remote", "hybrid"])
         self.assertEqual(got[0]["location"], "Remote, United States")

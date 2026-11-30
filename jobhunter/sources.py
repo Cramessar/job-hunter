@@ -218,6 +218,11 @@ def _usajobs_item(item, seen):
         return None
     seen.add(sid)
     det = (d.get("UserArea") or {}).get("Details") or {}
+    # WhoMayApply=public still returns jobs only for veterans, Guard members or current federal staff:
+    # keep a job only when its hiring paths include "public" (or it lists none).
+    paths = [(h.get("Name") if isinstance(h, dict) else h) or "" for h in det.get("HiringPath") or []]
+    if paths and not any(p.lower() == "public" for p in paths):
+        return None
     lo = hi = None
     for pay in d.get("PositionRemuneration") or []:
         mult = USAJOBS_PAY.get(pay.get("RateIntervalCode"))
