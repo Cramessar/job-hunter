@@ -206,6 +206,29 @@ class AppFlowTests(unittest.TestCase):
         self.assertIn("Removed 1 jobs", page)
         self.assertEqual(config.load_profile()["search"]["workplace"], ["remote"])
 
+        # Interview stages: mark interview, save a date, move to the next round.
+        jid = row["id"]
+        enc = lambda d: urllib.parse.urlencode(d).encode()
+        form_ct = "application/x-www-form-urlencoded"
+        self.post("/action", enc({"id": jid, "do": "interview", "back": "/"}), form_ct)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["status"], r["interview_stage"]), ("interview", "Interview 1"))
+        back = "/job?id=" + urllib.parse.quote(jid)
+        page = self.post("/stage", enc({"id": jid, "back": back, "stage": "Interview 2", "next": "2026-12-01",
+                                         "notes": "Met the IT manager"}), form_ct)
+        self.assertIn("Interview details saved", page)
+        self.assertIn("Interview 2 · next Tue, Dec 1", page)
+        self.assertIn("Met the IT manager", page)
+        self.assertIn("Enter the date", self.post("/stage", enc({"id": jid, "back": back, "stage": "Interview 2",
+                                                                  "next": "next week"}), form_ct))
+        page = self.post("/action", enc({"id": jid, "do": "nextround", "back": "/progress"}), form_ct)
+        self.assertIn("to Interview 3", page)
+        self.assertIn("Interviewing (1)", page)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["interview_stage"], r["next_interview"]), ("Interview 3", None))
+        self.assertIn("Interview 3", self.get("/?s=interview"))
+        self.assertEqual(store.next_stage("Final round"), "Final round")
+
     def test_cross_site_post_blocked(self):
         req = urllib.request.Request(self.base + "/search", data=b"", method="POST",
                                      headers={"Origin": "https://evil.example"})

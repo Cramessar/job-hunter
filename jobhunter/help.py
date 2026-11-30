@@ -102,6 +102,9 @@ TOURS = {
         ('[data-tour="scores"]', "Why it matched",
          "Match is how well the job fits what you want. Fit is how much of its skill list your resume covers. "
          "\"Missing\" is what to brush up on or mention if you have it."),
+        ('[data-tour="interviews"]', "Interviews",
+         "Pick the round you're on, add the date of your next interview and keep notes. Picking a round "
+         "moves the job to Interview."),
         ('[data-tour="letter"]', "Cover letter",
          "Edit it here and click Save letter. Pre-fill pastes this text into the form."),
     ],
@@ -111,6 +114,8 @@ TOURS = {
         ('[data-tour="followups"]', "Follow-ups",
          "Applications from a week or more ago that you haven't followed up on. Send a short note to the "
          "recruiter, then click I followed up."),
+        ('[data-tour="interviewing"]', "Interviewing",
+         "Jobs you're interviewing for, soonest interview first. Click Next round after each interview."),
         ('[data-tour="waiting"]', "Waiting to hear back",
          "Every application still waiting for a reply. When a company turns you down, click Mark rejected."),
         ('[data-tour="rejected"]', "Rejected",

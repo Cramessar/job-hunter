@@ -21,7 +21,8 @@ from . import skills as sk
 from .letters import draft_letters
 from .resume import extract_text, parse_resume
 from .search import run_search
-from .store import STATUSES, add_manual, db, rescore, salary_str, set_status
+from .store import (INTERVIEW_STAGES, STATUSES, add_manual, db, next_stage, rescore, salary_str, set_interview,
+                    set_status)
 
 PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
 MAX_UPLOAD = 10 * 1024 * 1024
@@ -249,9 +250,30 @@ def ago(iso):
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
+def nice_date(iso):
+    """'2026-12-01' -> 'Tue, Dec 1'."""
+    try:
+        d = dt.date.fromisoformat(iso or "")
+    except ValueError:
+        return iso or ""
+    return f"{d:%a}, {d:%b} {d.day}"
+
+
+def stage_text(r):
+    """'Interview 2 · next Tue, Dec 1' for jobs you're interviewing for."""
+    if r["status"] != "interview":
+        return ""
+    bits = [r["interview_stage"] or INTERVIEW_STAGES[1]]
+    if r["next_interview"]:
+        bits.append("next " + nice_date(r["next_interview"]))
+    return " · ".join(bits)
+
+
 def track_line(r):
     """'Applied 9 days ago · follow-up due' for jobs you've applied to."""
     bits = []
+    if stage_text(r):
+        bits.append(stage_text(r))
     if r["applied_at"]:
         bits.append("Applied " + ago(r["applied_at"]))
     if r["interview_at"]:
@@ -276,8 +298,9 @@ def status_buttons(r, f):
             acts.append(post_btn("/action", dict(f, do="followed"), "I followed up"))
         return acts + [post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "interview":
-        return [post_btn("/action", dict(f, do="offer"), "Got an offer", True),
-                post_btn("/action", dict(f, do="rejected"), "Rejected")]
+        return [post_btn("/action", dict(f, do="nextround"), "Next round", True),
+                post_btn("/action", dict(f, do="offer"), "Got an offer"),
+                post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "ghosted":
         return [post_btn("/action", dict(f, do="interview"), "They replied: interview", True),
                 post_btn("/action", dict(f, do="rejected"), "Rejected"),
@@ -373,6 +396,24 @@ If a site can't be read, fill in the details below yourself.</p>
     return shell("Job Hunter", body, refresh=running)
 
 
+def stage_card(r, back):
+    """The Interviews card: round, next interview date and notes."""
+    if r["status"] not in ("applied", "interview", "offer"):
+        return ""
+    cur = r["interview_stage"] or (INTERVIEW_STAGES[1] if r["status"] == "interview" else "")
+    opts = '<option value="">Not interviewing yet</option>' + "".join(
+        f'<option{" selected" if s == cur else ""}>{esc(s)}</option>' for s in INTERVIEW_STAGES)
+    return (f'<div class="card" data-tour="interviews"><b>Interviews</b> <span class="mute">(pick a round to move this '
+            f'job to Interview; add the date of your next one so it shows on your lists)</span>'
+            f'<form method="post" action="/stage"><input type="hidden" name="id" value="{esc(r["id"])}">'
+            f'<input type="hidden" name="back" value="{esc(back)}">'
+            f'<label>Round</label><select name="stage">{opts}</select>'
+            f'<label>Next interview</label><input type="date" name="next" value="{esc(r["next_interview"] or "")}">'
+            f'<label>Notes (who you met, what they asked, what to prepare)</label>'
+            f'<textarea name="notes">{esc(r["interview_notes"] or "")}</textarea>'
+            f'<div class="btns"><button class="p">Save</button></div></form></div>')
+
+
 def job_page(p, job_id, flash=""):
     r = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not r:
@@ -386,7 +427,7 @@ def job_page(p, job_id, flash=""):
     rname = resumes[r["resume"]]["label"] if resumes and r["resume"] < len(resumes) else "none"
     body = f"""<p><a href="/?s={r['status']}">&larr; Back</a></p>{flash_html(flash)}
 <h1>{esc(r['title'])}</h1><p class="mute">{esc(r['company'])} · {esc(r['location'] or '')} · {esc(r['workplace'] or '')} ·
-{salary_str(r) or 'pay not listed'} · status: {r['status']}</p>
+{salary_str(r) or 'pay not listed'} · status: {r['status']}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''}</p>
 <div class="btns" data-tour="job-actions">{post_btn('/action', dict(f, do='fill'), 'Pre-fill application', True)}
 <a class="b" href="{esc(r['apply_url'])}" target="_blank" rel="noopener">Open listing</a>
 {post_btn('/action', dict(f, do='applied'), 'Mark applied')}{post_btn('/action', dict(f, do='regen'), 'Rewrite cover letter')}
@@ -396,6 +437,7 @@ def job_page(p, job_id, flash=""):
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}</div>
+{stage_card(r, back)}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -493,6 +535,18 @@ def progress_page(p, flash=""):
                         f'{when(r["applied_at"])}</div></div><div class="btns">'
                         f'{act(r, "interview", "Got an interview", True)}{act(r, "rejected", "Mark rejected")}</div></div>'
                         for r in waiting) or '<p class="mute">Nothing else waiting.</p>'))
+    interviewing = con.execute("SELECT * FROM jobs WHERE status='interview' "
+                               "ORDER BY next_interview IS NULL, next_interview, interview_at DESC").fetchall()
+    interviews_html = (f'<h2 data-tour="interviewing">Interviewing ({len(interviewing)})</h2>'
+                       '<p class="mute">Jobs you\'re interviewing for, soonest interview first. Click <b>Next round</b> '
+                       'after each interview, and add the date of the next one on the job page.</p>'
+                       + ("".join(
+                           f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">'
+                           f'{esc(r["title"])}</a></div><div class="mute">{esc(r["company"])} · '
+                           f'{esc(stage_text(r))}</div></div><div class="btns">'
+                           f'{act(r, "nextround", "Next round", True)}{act(r, "offer", "Got an offer")}'
+                           f'{act(r, "rejected", "Mark rejected")}</div></div>'
+                           for r in interviewing) or '<p class="mute">No interviews yet.</p>'))
     rejected = con.execute("SELECT * FROM jobs WHERE status='rejected' ORDER BY closed_at DESC").fetchall()
     rejected_html = (f'<h2 data-tour="rejected">Rejected ({len(rejected)})</h2>'
                      '<p class="mute">Jobs that turned you down. Marked one by mistake? Click <b>Undo</b> to move it '
@@ -511,7 +565,7 @@ Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up mo
 <p class="mute">Applications from {insights.FOLLOW_UP_DAYS}+ days ago that you haven't followed up on. A short, polite note to the
 recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once you've sent it.</p>
 {due_html or '<p class="mute">Nothing due right now.</p>'}
-{waiting_html}{rejected_html}"""
+{interviews_html}{waiting_html}{rejected_html}"""
     return shell("Progress", body)
 
 
@@ -719,7 +773,23 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("UPDATE jobs SET cover_letter=?, updated=? WHERE id=?", (g("letter"), now, jid))
             con.commit()
             return self._redirect(f"/job?id={urllib.parse.quote(jid)}", "Saved.")
-        back = g("back") if g("back").startswith("/") else "/"
+        back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
+        if self.path == "/stage":
+            stage, nxt = g("stage").strip(), g("next").strip()
+            if stage and stage not in INTERVIEW_STAGES:
+                return self._redirect(back, "Pick a round from the list.")
+            if nxt:
+                try:
+                    dt.date.fromisoformat(nxt)
+                except ValueError:
+                    return self._redirect(back, "Enter the date as YYYY-MM-DD.")
+            row = con.execute("SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()
+            if not row:
+                return self._redirect("/", "Job not found.")
+            if stage and row["status"] != "interview":
+                set_status(con, jid, "interview", now)
+            set_interview(con, jid, stage, nxt, g("notes").strip(), now)
+            return self._redirect(back, "Interview details saved.")
         action, msg = g("do"), ""
         if action in STATUSES:
             set_status(con, jid, action, now)
@@ -727,6 +797,16 @@ class Handler(BaseHTTPRequestHandler):
                    "skipped": "Skipped.", "saved": "Saved for later.", "interview": "Nice! Marked as interview.",
                    "offer": "Congratulations! Marked as offer.", "rejected": "Marked as rejected.",
                    "ghosted": "Marked as no reply.", "new": "Moved back to New."}[action]
+        elif action == "nextround":
+            row = con.execute("SELECT company, status, interview_stage FROM jobs WHERE id=?", (jid,)).fetchone()
+            if row:
+                if row["status"] != "interview":
+                    set_status(con, jid, "interview", now)
+                stage = next_stage(row["interview_stage"]) if row["status"] == "interview" else INTERVIEW_STAGES[1]
+                con.execute("UPDATE jobs SET interview_stage=?, next_interview=NULL, updated=? WHERE id=?",
+                            (stage, now, jid))
+                con.commit()
+                msg = f"Moved {row['company']} to {stage}. Add the date on the job page."
         elif action == "followed":
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()

@@ -11,7 +11,17 @@ from .resume import extract_text
 
 STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "ghosted", "skipped"]
 # Columns added after the first release; db() adds them to older databases.
-LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT"}
+LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT",
+                 "interview_stage": "TEXT", "next_interview": "TEXT", "interview_notes": "TEXT"}
+# Rounds of interviews, in order. A job marked "interview" starts at Interview 1.
+INTERVIEW_STAGES = ["Phone screen", "Interview 1", "Interview 2", "Interview 3", "Final round"]
+
+
+def next_stage(stage):
+    """The round after this one; stays on the last round."""
+    if stage not in INTERVIEW_STAGES:
+        return INTERVIEW_STAGES[1]
+    return INTERVIEW_STAGES[min(INTERVIEW_STAGES.index(stage) + 1, len(INTERVIEW_STAGES) - 1)]
 
 COLUMNS = """id TEXT PRIMARY KEY, source TEXT, title TEXT, company TEXT, location TEXT, workplace TEXT,
     url TEXT, apply_url TEXT, description TEXT, posted TEXT, salary_min REAL, salary_max REAL,
@@ -38,15 +48,24 @@ def set_status(con, job_id, status, now=None):
     if status == "applied":   # also used to undo a rejection
         con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), closed_at=NULL WHERE id=?", (now, job_id))
     elif status == "interview":
-        con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), interview_at=COALESCE(interview_at, ?) "
-                    "WHERE id=?", (now, now, job_id))
+        con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), interview_at=COALESCE(interview_at, ?), "
+                    "interview_stage=COALESCE(interview_stage, ?), closed_at=NULL WHERE id=?",
+                    (now, now, INTERVIEW_STAGES[1], job_id))
     elif status == "offer":
         con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), closed_at=? WHERE id=?", (now, now, job_id))
     elif status in ("rejected", "ghosted"):
         con.execute("UPDATE jobs SET closed_at=? WHERE id=?", (now, job_id))
     elif status in ("new", "saved"):
-        con.execute("UPDATE jobs SET applied_at=NULL, interview_at=NULL, followed_up_at=NULL, closed_at=NULL "
-                    "WHERE id=?", (job_id,))
+        con.execute("UPDATE jobs SET applied_at=NULL, interview_at=NULL, followed_up_at=NULL, closed_at=NULL, "
+                    "interview_stage=NULL, next_interview=NULL WHERE id=?", (job_id,))
+    con.commit()
+
+
+def set_interview(con, job_id, stage, next_date, notes, now=None):
+    """Save the interview round, the next interview date (YYYY-MM-DD or "") and notes for a job."""
+    now = now or dt.datetime.now(dt.timezone.utc).isoformat()
+    con.execute("UPDATE jobs SET interview_stage=?, next_interview=?, interview_notes=?, updated=? WHERE id=?",
+                (stage or None, next_date or None, notes or None, now, job_id))
     con.commit()
 
 
