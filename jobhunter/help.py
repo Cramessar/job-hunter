@@ -55,7 +55,8 @@ TIPS = {
     "Save letter": "Saves your edits. Pre-fill uses this text.",
     "Add job": "Adds the job from the link. The title, company and description are read from the posting.",
     # answers, profile
-    "Save answer": "Saves this answer. Pre-fill fills it in whenever a form asks this question.",
+    "Save all answers": "Saves every answer on this page at once. Pre-fill fills them in whenever a form asks "
+                        "those questions.",
     "Delete": "Removes this question and its answer.",
     "Add": "Adds the question to your answer bank.",
     "Save profile": "Saves your profile and re-checks your current matches against it.",
@@ -128,7 +129,7 @@ TOURS = {
          "Application forms often ask extra questions like \"Why do you want to work here?\". "
          "Pre-fill lists them here, most common first."),
         ('[data-tour="answer"]', "Answer once, reuse",
-         "Type an answer and click Save answer. Pre-fill fills it in on every form that asks the same or a "
+         "Type an answer and click Save all answers at the bottom. Pre-fill fills it in on every form that asks the same or a "
          "similar question. {company} and {title} are replaced with each job's company and title."),
         ('[data-tour="add-question"]', "Add your own",
          "Add a question you expect to see, with your answer."),

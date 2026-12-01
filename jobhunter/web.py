@@ -517,6 +517,8 @@ recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once 
 
 def answers_page(flash=""):
     bank = ab.load()
+    if ab.clean(bank):          # entries saved under a form's internal id instead of a real question
+        ab.save(bank)
     items = ab.most_common(bank)
     cards = []
     for key, e in items:
@@ -525,12 +527,13 @@ def answers_page(flash=""):
                   '<span class="pill" style="color:var(--acc)">fills in automatically</span>')
         variants = e.get("variants") or []
         also = (f'<div class="why">Also asked as: {esc("; ".join(variants[:4]))}</div>' if variants else "")
+        ok = (f'<label class="checks" style="margin:0"><input type="checkbox" name="ok::{esc(key)}" value="1"> '
+              f'Looks good to reuse</label>' if e.get("needs_review") else "")
         cards.append(f"""<div class="card" data-tour="answer"><div class="row"><div><div class="t">{esc(e.get("question") or key)}{status}</div>
 <div class="mute">Seen on {e.get("seen", 0)} application{"s" if e.get("seen", 0) != 1 else ""} · filled {e.get("uses", 0)} time{"s" if e.get("uses", 0) != 1 else ""}</div>{also}</div></div>
-<form method="post" action="/answers/save"><input type="hidden" name="key" value="{esc(key)}">
-<textarea name="answer" placeholder="Your answer">{esc(e.get("answer") or "")}</textarea>
-<div class="btns"><button class="p">Save answer</button><button formaction="/answers/delete">Delete</button></div>
-</form></div>""")
+<textarea name="answer::{esc(key)}" placeholder="Your answer">{esc(e.get("answer") or "")}</textarea>
+<div class="btns" style="align-items:center">{ok}<button formaction="/answers/delete" name="delete" value="{esc(key)}"
+formnovalidate onclick="return confirm('Delete this question?')">Delete</button></div></div>""")
     body = f"""{flash_html(flash)}<p class="mute">The questions application forms ask that your profile doesn't cover,
 most common first. Pre-fill notes each one it sees, and saves what you type into them when you close the window.
 Give a question an answer here and pre-fill fills it in on every form that asks it, worded the same or close to it.
@@ -541,7 +544,10 @@ company, then save. You still review every form before you submit it.</p>
 <details class="card" data-tour="add-question"><summary><b>Add a question</b></summary><form method="post" action="/answers/add">
 <label>Question</label><input type="text" name="question" required placeholder="Why do you want to work at {{company}}?">
 <label>Your answer</label><textarea name="answer"></textarea><div class="btns"><button class="p">Add</button></div></form></details>
-{"".join(cards) or '<p class="mute">No questions yet. They appear here after you pre-fill an application.</p>'}"""
+{(f'<form method="post" action="/answers/save">{"".join(cards)}'
+   f'<div class="btns" style="position:sticky;bottom:0;background:var(--bg);padding:10px 0">'
+   f'<button class="p">Save all answers</button></div></form>') if cards
+  else '<p class="mute">No questions yet. They appear here after you pre-fill an application.</p>'}"""
     return shell("Answers", body)
 
 
@@ -696,16 +702,24 @@ class Handler(BaseHTTPRequestHandler):
                                   if started else "A search is already running.")
         if self.path == "/add":
             return self._add_job(p, g)
-        if self.path == "/answers/save":
+        if self.path in ("/answers/save", "/answers/delete"):
+            # One form holds every answer, so save them all (a Delete click keeps your other edits too).
             bank = ab.load()
-            ab.set_answer(bank, g("key"), g("answer"))
+            changed = 0
+            for k, v in form.items():
+                key = k[len("answer::"):]
+                if k.startswith("answer::") and key in bank and key != g("delete"):
+                    e = bank[key]
+                    edited = (v[0] or "").strip() != (e.get("answer") or "")
+                    approve = g("ok::" + key) == "1" or edited or not e.get("needs_review")
+                    changed += ab.set_answer(bank, key, v[0], approved=approve)
+            if self.path == "/answers/delete":
+                bank.pop(g("delete"), None)
+                msg = "Question deleted." + (f" Saved {changed} other change{'s' if changed != 1 else ''}." if changed else "")
+            else:
+                msg = f"Saved {changed} answer{'s' if changed != 1 else ''}." if changed else "No changes to save."
             ab.save(bank)
-            return self._redirect("/answers", "Answer saved.")
-        if self.path == "/answers/delete":
-            bank = ab.load()
-            bank.pop(g("key"), None)
-            ab.save(bank)
-            return self._redirect("/answers", "Question deleted.")
+            return self._redirect("/answers", msg)
         if self.path == "/answers/add":
             bank = ab.load()
             if ab.add_question(bank, g("question"), g("answer")):

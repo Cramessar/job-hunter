@@ -17,6 +17,15 @@ from jobhunter import answers, config, insights, linkinfo, prefill, sources, sto
 
 
 class AnswerBankTests(unittest.TestCase):
+    def test_machine_made_labels_are_ignored(self):
+        for junk in ("base-ui-_R_ca5l6m_-hidden-input", "react-select-3-input", "Start typing...", "Select...",
+                     "q_12345_answer", "field_17"):
+            self.assertFalse(answers.usable_label(junk), junk)
+        self.assertTrue(answers.usable_label("Why do you want to work here?"))
+        bank = {"base_ui": {"question": "base-ui-_R_ca5l6m_-hidden-input"}, "relocate": {"question": "Relocate?"}}
+        self.assertEqual(answers.clean(bank), 1)
+        self.assertEqual(list(bank), ["relocate"])
+
     def test_topics_group_variants(self):
         self.assertEqual(answers.topic_of("Why do you want to work at Acme?", "Acme"), "why_company")
         self.assertEqual(answers.topic_of("What interests you about joining Globex?", "Globex"), "why_company")
@@ -370,8 +379,23 @@ class PagesTests(unittest.TestCase):
         self.assertIn("Why do you want to work at {company}?", page)
         self.assertIn("fills in automatically", page)
         self.assertEqual(answers.find(answers.load(), "Why Globex?", "Globex"), "I like Globex.")
-        self.post("/answers/delete", {"key": "why_company"})
-        self.assertEqual(answers.load(), {})
+        self.assertEqual(page.count("Save all answers</button>"), 1)
+
+        # One Save button saves every answer on the page.
+        self.post("/answers/add", {"question": "Are you willing to relocate?"})
+        page = self.post("/answers/save", {"answer::why_company": "{company} builds tools I use.",
+                                           "answer::relocate": "No, I'm looking for remote or local roles."})
+        self.assertIn("Saved 2 answers", page)
+        bank = answers.load()
+        self.assertEqual(bank["relocate"]["answer"], "No, I'm looking for remote or local roles.")
+        self.assertEqual(answers.find(bank, "Why Globex?", "Globex"), "Globex builds tools I use.")
+
+        # Delete removes one question and keeps the other edits.
+        page = self.post("/answers/delete", {"delete": "why_company", "answer::why_company": "x",
+                                             "answer::relocate": "Yes"})
+        self.assertIn("Question deleted. Saved 1 other change.", page)
+        self.assertEqual(list(answers.load()), ["relocate"])
+        self.assertEqual(answers.load()["relocate"]["answer"], "Yes")
 
     def test_rejected_list(self):
         con = store.db()
