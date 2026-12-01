@@ -17,7 +17,7 @@ It runs on your own computer. Your resume and everything else it learns about yo
 6. **Remembers your answers to custom questions.** The **Answers** page lists the questions application forms ask most often ("Why do you want to work at ...?", "Are you willing to relocate?", "Years of ... experience?"), with a box to answer each. Answers you type into a pre-filled form are saved there too when you close the window. Similar questions share one answer, and `{company}` and `{title}` in an answer are replaced for each job. An answer that names a specific company is held for you to check before it's used on another company's form.
 7. **Shows which skills to learn next.** The **Skills** page is a heat map of the skills listings ask for that aren't on your resume, by the kind of role you're looking for. Click a skill to see the jobs that want it.
 8. **Lets you pick your skills from a checklist.** The **Your skills** page (linked from My profile, the Skills page and every job) shows the skills found on your resume, the skills your matches keep asking for, and about 350 common skills grouped by field (IT, healthcare, finance, sales, trades and more). Tick what you have, type in anything that's missing, and save. See [Choosing your skills](#choosing-your-skills).
-9. **Tracks your applications.** After you apply, mark jobs as interview, offer or rejected. The **Progress** page shows how many applications got replies, interviews, offers and rejections, lists follow-ups that are due a week after you apply, keeps a list of applications still waiting to hear back (with **Mark rejected**) and a Rejected list (with **Undo**), and moves jobs with no news after 30 days to Ghosted.
+9. **Tracks your applications.** After you apply, mark jobs as interview, offer or rejected. For interviews, the job page has an **Interviews** card for the round you're on (Phone screen through Final round), the date of your next interview and notes; **Next round** moves a job along after each interview (it keeps counting past Interview 3), **Back a round** undoes it, and you can type any round (for example Interview 4 or Panel) on the job page or in the **Set round** box on your lists. The round and date show on your lists. Each job page also has a **What you've learned about [Company]** section for notes on the company (research, people you met, what each round covered). Notes are saved with their date and round, belong to the company rather than one job, so they carry across rounds and across jobs at the same company, and the Applied and Interview cards link to them with **Company notes (N)**. The **Progress** page shows how many applications got replies, interviews, offers and rejections, lists follow-ups that are due a week after you apply, lists the jobs you're interviewing for (soonest interview first), keeps a list of applications still waiting to hear back (with **Mark rejected**) and a Rejected list (with **Undo**), and moves jobs with no news after 30 days to Ghosted.
 
 ## How scoring works
 
@@ -56,13 +56,14 @@ Job Hunter only uses official public APIs and companies' own public job boards. 
 | Source | Covers | Key needed |
 |---|---|---|
 | Company career sites on Greenhouse, Lever and Ashby (list in `data/companies.json`) | Remote, hybrid and on-site jobs at about 100 companies. You apply directly on the company's site. | No |
-| Bank, credit union, insurance and utility career sites on Workday (also in `data/companies.json`) | Jobs at banks such as PNC, Capital One, U.S. Bank and Truist, credit unions such as BECU and SECU, banking-software companies such as Fiserv, FIS, Q2 and Alkami, insurers such as Nationwide, Allstate, Travelers, USAA and GEICO, and utilities such as Duke Energy, Xcel Energy and Central Hudson. Only jobs whose title is close to one of your target titles are kept. To add another bank or credit union, copy the address of its careers page (it looks like `https://<company>.wd5.myworkdayjobs.com/<site>`) into the `workday` list. | No |
+| Bank, credit union, insurance and utility career sites on Workday (also in `data/companies.json`) | Jobs at banks such as PNC, Capital One, U.S. Bank and Truist, credit unions such as BECU and SECU, banking-software companies such as Fiserv, FIS, Q2 and Alkami, insurers such as Nationwide, Allstate, Travelers, USAA and GEICO, and utilities such as Duke Energy, Xcel Energy and Central Hudson. Only jobs whose title is close to one of your target titles are kept. Workday limits how fast its sites can be read, so they're searched a few at a time, and a job whose full posting wouldn't load still shows, marked "full posting not loaded". To add another bank or credit union, copy the address of its careers page (it looks like `https://<company>.wd5.myworkdayjobs.com/<site>`) into the `workday` list. | No |
 | The Muse | Jobs in your city, plus remote jobs | No |
 | Remotive, RemoteOK, Himalayas, Jobicy | Remote jobs | No |
 | [Adzuna](https://developer.adzuna.com/) | Jobs at local employers in any US city, within a distance you choose. The best source for on-site and hybrid work. | Free |
-| [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs | Free |
+| [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs open to the public: remote jobs nationwide, plus hybrid and on-site jobs within your distance. Telework-eligible jobs count as hybrid. If you pick a state under **Government jobs** in Settings, federal jobs anywhere in that state are searched too. You apply on USAJOBS, which signs you in with Login.gov. **Off until you set it up** with your own free key: see [Setting up USAJOBS](#setting-up-usajobs-federal-jobs). | Free, needs setup |
+| State and city government boards: StateJobsNY and NYC Jobs (New York), and the Workday career sites of Maine, Nebraska, North Carolina, Oklahoma and Oregon | Government jobs in the state you pick from the **Government jobs** menu in Settings. These show even outside your usual area. NYC Jobs leaves out postings open only to City employees or exam lists, and (unless you live in New York City) ones that require NYC residency. Most other states post on GovernmentJobs.com, whose terms forbid automated searching, so only federal jobs show for them. | No |
 
-To add a single job you found yourself, paste its link into **Add a job you found yourself** on the Jobs page. Job Hunter reads the title, company, location, pay and description from the posting (Greenhouse, Lever, Ashby and Workday links always work, and most other career sites do too).
+To add a single job you found yourself, paste its link into **Add a job you found yourself** on the Jobs page. Job Hunter reads the title, company, location, pay and description from the posting (Greenhouse, Lever, Ashby and Workday links always work, and most other career sites do too). If a job you added turns out to be a poor fit, click **Remove** on it to delete it.
 
 To add a company, find the board name in its careers link (`boards.greenhouse.io/<name>`, `jobs.lever.co/<name>` or `jobs.ashbyhq.com/<name>`) and add it to `data/companies.json`, or to `my-data/companies.json` to keep your list private.
 
@@ -94,7 +95,7 @@ python main.py
 Your browser opens the app at `http://127.0.0.1:8765`.
 
 1. **Upload your resume.** You can add more than one version later (for example a technical one and a general one). For each job, the app uses the version that covers the most of the skills it asks for. When you update your resume, click **Resumes** at the top of the app and use **Upload new version**. The old file is kept, and jobs waiting for review are scored again against the new version.
-2. **Check your profile.** Fix your job titles, skills and contact details if needed. Tick **Remote**, **Hybrid** and/or **On-site**, enter your area, and set a minimum salary if you want one. Save.
+2. **Check your profile.** Fix your job titles, skills and contact details if needed. Tick **Remote**, **Hybrid** and/or **On-site**, enter your area, and drag the **Pay target** slider ($0 to $300k a year; $0 means any pay) to the lowest pay you want. Save. The slider is the one place Job Hunter takes your pay from: it hides jobs that list less, counts toward Match, and is the desired salary that pre-fill types into applications.
 3. **Click "Search for new jobs".** The button is at the top of every page. The first search takes a minute or two, and you can keep using the app while it runs.
 4. **Review your matches.** Filter by Remote / Hybrid / On-site and by Fit. Open a job to read and edit its cover letter.
 5. **Click "Pre-fill application".** A browser window opens with the form filled in. Answer anything left blank, check everything, and click Submit. Then click **Mark applied**.
@@ -104,6 +105,21 @@ Click **Search for new jobs** once a day to pick up new listings.
 ## Help inside the app
 
 The first time you open each page, a short tour points out what each part does. Hover over any button (or tab to it with the keyboard) for a one-line explanation. Untick **Show tips** at the top of any page to turn tips and tours off, tick it to bring them back, and click **Take the tour** to replay a page's tour at any time. The setting is saved in your profile, so each person using the app chooses for themselves.
+
+## Setting up USAJOBS (federal jobs)
+
+USAJOBS search is optional and **off until you set it up**, because it needs your own free API key. Each person requests their own key; don't share yours. It's saved only in your `my-data` folder, which `.gitignore` keeps out of Git, so it never ends up on GitHub.
+
+The same steps are in the app: **My profile → Optional: more job sources → Set up USAJOBS**.
+
+1. **Request a key** at [developer.usajobs.gov/apirequest](https://developer.usajobs.gov/apirequest/). Fill in your name and email and submit. It's free.
+2. **Check your email.** The key usually arrives within minutes (check spam).
+3. **Enter it** on the Set up USAJOBS page with **the same email you requested it with**. USAJOBS checks that the two match.
+4. **Tick Turn on USAJOBS search** and click **Save**.
+5. **Click Test my key.** Job Hunter runs one small search and tells you whether USAJOBS accepted the key.
+6. **Search for new jobs** from the Jobs page. Federal matches show "usajobs" next to the agency. You apply on USAJOBS itself, which signs you in with Login.gov.
+
+To stop searching USAJOBS, untick the box and save; your key stays saved for later. Pick a state under **Government jobs** in My profile to also get federal jobs located in that state.
 
 ## Claude-written cover letters (optional)
 
