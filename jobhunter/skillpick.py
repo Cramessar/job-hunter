@@ -91,7 +91,7 @@ def page_body(secs, flash_html="", next_url=""):
     total = sum(1 for _, _, items in secs for _, on, _ in items if on)
     save = "Save skills and continue" if next_url else "Save skills"
     nxt = f'<input type="hidden" name="next" value="{esc(next_url)}">' if next_url else ""
-    parts = [f"""<h2>Your skills</h2>{flash_html}<p class="mute">Tick every skill you have and could talk about in an interview. Job Hunter uses
+    parts = [f"""<h2>My skills checklist</h2>{flash_html}<p class="mute">Tick every skill you have and could talk about in an interview. Job Hunter uses
 this list for both scores: a ticked skill adds to a job's <b>Match</b> when the listing mentions it, and counts as
 yours for <b>Fit</b> even if your resume doesn't say it yet (so add it to your resume too).
 <a href="/how">How scoring works</a></p>
@@ -117,7 +117,7 @@ yours for <b>Fit</b> even if your resume doesn't say it yet (so add it to your r
             parts.append(f'<div class="card" data-tour="pick-asked"><h2 style="margin-top:0">Step 2: Do you have any of these?</h2>'
                          f'<p class="mute">{esc(heading)}, and they aren\'t in your profile. The number is how many '
                          f'of your matches list it. Tick the ones you really have; the rest are good ones to learn '
-                         f'(see the <a href="/skills">Skills</a> page).</p><div class="chips">{boxes}</div></div>')
+                         f'(see the <a href="/skills">Skills heat map</a>).</p><div class="chips">{boxes}</div></div>')
         elif key == "own":
             parts.append(f'<div class="card"><h2 style="margin-top:0">Step 4: {esc(heading)}</h2>'
                          f'<p class="mute">Skills you added that aren\'t in the built-in list. They count the same way.</p>'
