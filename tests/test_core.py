@@ -116,6 +116,25 @@ class MatchingTests(unittest.TestCase):
         self.p["search"]["min_salary"] = "85000"
         self.assertEqual(prefill.field_value("salary", {"cover_letter": ""}, self.p), "$85,000+ (flexible)")
 
+    def test_pay_range_max_and_prefill(self):
+        from jobhunter import config, prefill
+        self.p["search"]["min_salary"], self.p["search"]["max_salary"] = 70000, 90000
+        self.assertIsNone(self.score(fake_job("IT Support Specialist", "Remote", salary=(95000, 120000))))
+        self.assertIsNotNone(self.score(fake_job("IT Support Specialist", "Remote", salary=(80000, 100000))))
+        self.assertIsNotNone(self.score(fake_job("IT Support Specialist", "Remote")))
+        self.assertEqual(prefill.field_value("salary", {"cover_letter": ""}, self.p), "$70,000 - $90,000 (flexible)")
+        self.p["search"]["max_salary"] = 300000  # handle at the far right = no maximum
+        self.assertEqual(config.pay_cap(self.p), 0)
+
+    def test_pay_range_boxes(self):
+        from jobhunter.payrange import read_pay_range
+        self.assertEqual(read_pay_range("70k", "", 300000), (70000, 0))
+        self.assertEqual(read_pay_range("$72,500", "90000", 300000), (72500, 90000))
+        self.assertEqual(read_pay_range("", "300000", 300000), (0, 0))
+        for lo, hi in (("80000", "70000"), ("abc", ""), ("0", "0"), ("1", "400000"), ("-5", "")):
+            with self.assertRaises(ValueError):
+                read_pay_range(lo, hi, 300000)
+
     def test_gap_analysis(self):
         g = matching.gap_analysis("We use Okta, Jamf, Splunk and Kubernetes. 3+ years of experience.", self.rlow,
                                   self.p["skills"], 8)

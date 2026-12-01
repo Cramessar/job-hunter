@@ -4,6 +4,7 @@ Keep this in step with matching.py. The numbers below are the ones the code uses
 """
 import html
 
+from . import config
 from . import skills as sk
 
 esc = html.escape
@@ -18,7 +19,8 @@ def page_body(p):
     min_match = int(s.get("min_match") or 40)
     resumes = p.get("resumes") or []
     you_titles = (", ".join(esc(t) for t in titles[:6]) + ("…" if len(titles) > 6 else "")) or "none yet"
-    pay = f"${floor:,}" if floor else "not set (any pay)"
+    cap = config.pay_cap(p)
+    pay = (f"${floor:,}" if floor else "not set (any pay)") + (f"; your maximum: ${cap:,}" if cap else "; no maximum")
     return f"""<h2>How scoring works</h2><p class="mute">Every job gets two scores from 0 to 100. They answer different questions, so they
 often differ: a job can be exactly the role you want (high Match) and still list tools you don't have (lower Fit).</p>
 
@@ -35,7 +37,8 @@ for the words they share (at least one must be a real word like "support" or "nu
 <tr><td>Location</td><td>+5</td><td>Hybrid or on-site jobs in your area. Remote jobs must be open to people in your
 country; anything else is dropped.</td></tr>
 <tr><td>Pay</td><td>+10 or +5</td><td>+10 when the lowest listed pay meets your minimum, +5 when only the top of the
-range does (or pay is listed and you have no minimum). Jobs whose top pay is under your minimum are dropped.
+range does (or pay is listed and you have no minimum). Jobs whose top pay is under your minimum, or whose lowest pay is
+over your maximum, are dropped.
 <br><span class="mute">Your minimum: {pay}</span></td></tr>
 <tr><td>Level</td><td>+5 to −15</td><td>Senior titles: +5 if you have 7+ years, −15 if under 4. Junior titles: −5 if you
 have 8+ years. −10 when the listing asks for more than 2 years beyond yours.

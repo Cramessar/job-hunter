@@ -124,6 +124,9 @@ def score_job(j, profile, rlow):
     smin, smax = j.get("salary_min"), j.get("salary_max")
     if floor and smax and smax < floor:
         return None
+    cap = config.pay_cap(profile)
+    if cap and smin and smin > cap:
+        return None  # even the lowest listed pay is above your maximum
     if smin and floor and smin >= floor:
         score += 10
         reasons.append(f"pay ${int(smin):,}+")

@@ -43,14 +43,13 @@ FIELD_RULES = [
 def field_value(key, row, p):
     city = ", ".join(x for x in (p.get("city"), p.get("state")) if x)
     yn = lambda v: {"yes": "Yes", "no": "No"}.get((v or "").lower(), "")
-    sal = config.pay_target(p)
     return {
         "first_name": p.get("first_name", ""), "last_name": p.get("last_name", ""), "full_name": full_name(p),
         "email": p.get("email", ""), "phone": p.get("phone", ""), "linkedin": p.get("linkedin", ""),
         "github": p.get("github", ""), "website": p.get("website") or p.get("linkedin", ""),
         "current_company": p.get("current_company", ""), "current_title": p.get("current_title", ""),
         "postal_code": p.get("postal_code", ""), "state": p.get("state", ""), "city_only": p.get("city", ""),
-        "city": city, "country": p.get("country", ""), "salary": f"${sal:,}+ (flexible)" if sal else "",
+        "city": city, "country": p.get("country", ""), "salary": config.salary_answer(p),
         "notice_period": p.get("notice_period", ""), "years": str(p.get("years_experience") or ""),
         "timezone": p.get("timezone", ""), "source": "Online job board",
         "sponsorship": yn(p.get("needs_sponsorship")), "work_authorized": yn(p.get("work_authorized")),

@@ -102,7 +102,7 @@ Your browser opens the app at `http://127.0.0.1:8765`.
    - **Finish.** Check the summary, then start your first search or check your contact details in My profile.
 
    When you update a resume later, click **Resumes** at the top of the app and use **Upload new version**. The old file is kept, its name and the jobs it's used for stay the same, and jobs waiting for review are scored again.
-2. **Check your profile.** Fix your contact details if needed (they fill in applications), and drag the **Pay target** slider ($0 to $300k a year; $0 means any pay) to the lowest pay you want. Save. The slider is the one place Job Hunter takes your pay from: it hides jobs that list less, counts toward Match, and is the desired salary that pre-fill types into applications.
+2. **Check your profile.** Fix your contact details if needed (they fill in applications), and set your **Pay range**: drag the two handles ($0 to $300k a year), or type an exact amount like `72500` or `72.5k` in Minimum or Maximum and the slider jumps to it. Leave Maximum blank for no maximum. Save. The range is the one place Job Hunter takes your pay from: it hides jobs that pay below your minimum or start above your maximum, counts toward Match, and is the desired salary that pre-fill types into applications.
 3. **Click "Search for new jobs".** The button is at the top of every page. The first search takes a minute or two, and you can keep using the app while it runs.
 4. **Review your matches.** Filter by Remote / Hybrid / On-site and by Fit. Open a job to read and edit its cover letter.
 5. **Click "Pre-fill application".** A browser window opens with the form filled in. Answer anything left blank, check everything, and click Submit. Then click **Mark applied**.

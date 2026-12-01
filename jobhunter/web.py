@@ -17,6 +17,7 @@ from . import answers as ab
 from . import config
 from . import help as guide
 from . import insights
+from . import payrange
 from . import scoring_help
 from . import skillpick
 from . import skills as sk
@@ -74,7 +75,7 @@ var s=l.querySelector('select');s.value=get();
 s.onchange=function(){var v=s.value;use(v);try{if(v)localStorage.setItem(K,v);else localStorage.removeItem(K);}catch(e){}};
 n.appendChild(l);});})();</script>"""
 
-CSS = THEME_CSS + """
+CSS = THEME_CSS + payrange.PAY_RANGE_CSS + """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
 .wrap{max-width:980px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:18px 0 6px}.mute{color:var(--mute)}
 header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header a{color:var(--ink)}
@@ -89,8 +90,6 @@ button,.b{font:inherit;font-size:14px;padding:6px 12px;border-radius:7px;border:
 button.p,.b.p{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 textarea,input[type=text],input[type=number],input[type=email],input[type=date],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px}textarea.letter{min-height:340px}label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
-.payrow{display:flex;gap:12px;align-items:center}.payrow input[type=range]{flex:1;accent-color:var(--acc)}
-.payrow output{font-weight:600;font-variant-numeric:tabular-nums;min-width:90px;text-align:right}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.checks label{display:inline-flex;gap:6px;align-items:center;margin-right:16px;color:var(--ink);font-size:15px}
 pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}input.round{width:9em;margin-right:4px;padding:5px 8px}
 .flash{background:var(--acc2);color:var(--acc);padding:8px 12px;border-radius:8px}.warn{background:var(--warn2);color:var(--warn);padding:8px 12px;border-radius:8px}
@@ -229,16 +228,13 @@ def fmt_pay(n):
 
 
 def pay_slider(p):
-    """The pay target slider, $0 to $300,000 a year. It's the only place the app takes your pay from."""
-    cur = config.pay_target(p)
-    return (f'<div class="pay" data-tour="pay"><label for="min_salary">Pay target: lowest yearly pay you want (USD)</label>'
-            f'<div class="payrow"><input type="range" id="min_salary" name="min_salary" min="0" max="{config.PAY_MAX}" '
-            f'step="{config.PAY_STEP}" value="{cur}" aria-valuetext="{fmt_pay(cur)}" '
-            "oninput=\"var v=+this.value,t=v?'$'+v.toLocaleString('en-US'):'Any pay';"
-            "document.getElementById('payval').textContent=t;this.setAttribute('aria-valuetext',t)\">"
-            f'<output id="payval" for="min_salary">{fmt_pay(cur)}</output></div>'
-            '<p class="mute" style="font-size:13px;margin:2px 0 10px">Jobs that list pay below this are hidden, pay counts toward the Match score, and '
-            'pre-fill uses it when an application asks for your desired salary. $0 means any pay.</p></div>')
+    """The pay range: a two-handle slider plus type-in boxes. It's the only place the app takes your pay from."""
+    widget = payrange.pay_range_html(config.pay_target(p), config.pay_cap(p), config.PAY_MAX)
+    return (f'<div class="pay" data-tour="pay"><label>Pay range: the yearly pay you want (USD)</label>{widget}'
+            '<p class="mute" style="font-size:13px;margin:2px 0 10px">Drag the handles or type an amount (like 72500 '
+            'or 72.5k) and the slider jumps to it. Jobs listing pay below your minimum, or starting above your maximum, '
+            'are hidden; the range counts toward the Match score, and pre-fill uses it when an application asks for '
+            'your desired salary. Leave Maximum blank for no maximum.</p></div>' + payrange.PAY_RANGE_JS)
 
 
 def gov_state_select(cur):
@@ -400,7 +396,14 @@ def save_settings_form(p, f):
     s["location"] = (f.get("location") or [""])[0].strip()
     s["remote_country"] = ((f.get("remote_country") or ["US"])[0].strip() or "US").upper()
     s["radius_miles"] = num((f.get("radius_miles") or [""])[0], 30)
-    s["min_salary"] = max(0, min(config.PAY_MAX, num((f.get("min_salary") or [""])[0])))
+    try:
+        if "pay_min" in f or "pay_max" in f:
+            s["min_salary"], s["max_salary"] = payrange.read_pay_range(
+                (f.get("pay_min") or [""])[0], (f.get("pay_max") or [""])[0], config.PAY_MAX)
+        elif "min_salary" in f:
+            s["min_salary"] = max(0, min(config.PAY_MAX, num((f.get("min_salary") or [""])[0])))
+    except ValueError as e:
+        p["_pay_error"] = str(e)  # keep the old range; the page says why
     s["max_age_days"] = num((f.get("max_age_days") or [""])[0], 30)
     s["min_match"] = num((f.get("min_match") or [""])[0], 40)
     g = (f.get("gov_state") or [""])[0].strip().upper()
@@ -1021,9 +1024,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._welcome_post(p, form)
         if self.path == "/settings":
             p = save_settings_form(p, form)
+            pay_err = p.pop("_pay_error", None)
             config.save_profile(p)
             dropped = rescore(p)
-            return self._redirect("/settings", "Saved." + (f" Removed {dropped} jobs that no longer fit." if dropped else ""))
+            return self._redirect("/settings", "Saved." + (f" Removed {dropped} jobs that no longer fit." if dropped else "")
+                                  + (f" Your pay range wasn't changed: {pay_err}." if pay_err else ""))
         if self.path == "/skills/pick":
             return self._save_skill_pick(p, form)
         if self.path == "/usajobs":
