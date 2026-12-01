@@ -43,7 +43,7 @@ FIELD_RULES = [
 def field_value(key, row, p):
     city = ", ".join(x for x in (p.get("city"), p.get("state")) if x)
     yn = lambda v: {"yes": "Yes", "no": "No"}.get((v or "").lower(), "")
-    sal = int(p.get("search", {}).get("min_salary") or 0)
+    sal = config.pay_target(p)
     return {
         "first_name": p.get("first_name", ""), "last_name": p.get("last_name", ""), "full_name": full_name(p),
         "email": p.get("email", ""), "phone": p.get("phone", ""), "linkedin": p.get("linkedin", ""),

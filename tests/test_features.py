@@ -142,6 +142,52 @@ class WorkdayTests(unittest.TestCase):
         self.assertEqual(got, {"jobPostings": []})
         self.assertEqual((len(calls), waits), (3, [2, 2]))
 
+    def test_reset_connections_are_retried(self):
+        calls, waits = [], []
+
+        def opener(req, timeout=0):
+            calls.append(req.get_method())
+            raise urllib.error.URLError(ConnectionResetError(10054, "forcibly closed"))
+
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = opener
+        try:
+            with self.assertRaises(urllib.error.URLError):
+                sources.workday_request("https://x.wd1.myworkdayjobs.com/wday/cxs/x/y/job/1", tries=3, sleep=waits.append)
+        finally:
+            urllib.request.urlopen = orig
+        self.assertEqual((calls, waits), (["GET"] * 3, [4, 8]))
+
+    def test_skips_postings_that_cannot_pass(self):
+        opened = []
+
+        def post(url, payload):
+            return {"jobPostings": [
+                {"title": "Help Desk Technician", "externalPath": "/job/Tampa/HD_1", "locationsText": "Tampa, FL"},
+                {"title": "Help Desk Technician", "externalPath": "/job/x/HD_2", "locationsText": "3 Locations"},
+                {"title": "Help Desk Analyst", "externalPath": "/job/US---Remote/HD_3", "locationsText": "US - Remote"}]}
+
+        def fetch(url):
+            opened.append(url.rsplit("/", 1)[-1])
+            return {"jobPostingInfo": {"remoteType": "Fully Remote", "location": "US - Remote"}}
+
+        jobs = sources.src_workday(self.ENTRY, ["help desk"], ["Help Desk Technician"], fetch=fetch, post=post,
+                                   sleep=lambda s: None, place_ok=sources.remote_or_several)
+        self.assertEqual(opened, ["HD_2", "HD_3"])
+        self.assertEqual([j["workplace"] for j in jobs], ["remote", "remote"])
+
+    def test_score_without_posting_text(self):
+        from jobhunter import matching
+        import copy
+        profile = copy.deepcopy(config.DEFAULT_PROFILE)
+        profile["target_titles"] = ["Help Desk Technician"]
+        profile["search"]["workplace"] = ["remote"]
+        j = sources.job("workday", "a-1", "Help Desk Technician", "Example Bank", "Remote - US", "u", "u", "",
+                        workplace_hint="remote")
+        score, reasons = matching.score_job(j, profile, "")
+        self.assertIn("full posting not loaded; open the listing to check skills", reasons)
+        self.assertGreaterEqual(score, 40)
+
     def test_shipped_boards_and_my_data_merge(self):
         comps = config.load_companies()
         self.assertTrue(any(w["name"] == "PNC" for w in comps["workday"]))
@@ -394,6 +440,38 @@ class PagesTests(unittest.TestCase):
         self.assertEqual((row[0], row[1]), ("applied", None))
         self.assertIsNotNone(row[2])
         con.execute("DELETE FROM jobs WHERE id='rj1'")
+        con.commit()
+
+    def test_remove_added_job(self):
+        con = store.db()
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        con.execute("INSERT INTO jobs (id, source, title, company, url, apply_url, description, status, score, "
+                    "first_seen, updated) VALUES "
+                    "('manual:rm1', 'manual', 'Help Desk Lead', 'Umbrella', 'https://u.example/1', 'https://u.example/1', "
+                    "'', 'new', 100, ?, ?), "
+                    "('greenhouse:rm2', 'greenhouse', 'Help Desk Analyst', 'Hooli', 'https://h.example/2', "
+                    "'https://h.example/2', '', 'new', 70, ?, ?)", (now, now, now, now))
+        con.commit()
+        page = self.get("/")
+        umbrella = page.split("Umbrella")[1].split('data-tour="card"')[0]
+        hooli = page.split("Hooli")[1].split('data-tour="card"')[0]
+        self.assertIn(">Remove</button>", umbrella)
+        self.assertIn("return confirm(", umbrella)
+        self.assertNotIn(">Remove</button>", hooli)
+        self.assertIn(">Remove</button>", self.get("/job?id=manual:rm1"))
+        # A request from a sandboxed page or file (Origin: null) is refused, like every other action.
+        req = urllib.request.Request(self.base + "/action", method="POST",
+                                     data=urllib.parse.urlencode({"id": "manual:rm1", "do": "remove"}).encode(),
+                                     headers={"Content-Type": "application/x-www-form-urlencoded", "Origin": "null"})
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req)
+        self.assertEqual(err.exception.code, 403)
+        self.assertIsNotNone(con.execute("SELECT 1 FROM jobs WHERE id='manual:rm1'").fetchone())
+        self.post("/action", {"id": "manual:rm1", "do": "remove", "back": "/job?id=manual:rm1"})
+        self.assertIsNone(con.execute("SELECT 1 FROM jobs WHERE id='manual:rm1'").fetchone())
+        self.post("/action", {"id": "greenhouse:rm2", "do": "remove", "back": "/"})
+        self.assertIsNotNone(con.execute("SELECT 1 FROM jobs WHERE id='greenhouse:rm2'").fetchone())
+        con.execute("DELETE FROM jobs WHERE id='greenhouse:rm2'")
         con.commit()
 
     def test_tips_and_tour_toggle(self):
