@@ -160,3 +160,22 @@ def best_resume(description, resumes):
     asked = sk.find_terms(description or "")
     scores = [sum(1 for t in asked if sk.has_skill(t, txt.lower())) for _, txt in resumes]
     return max(range(len(resumes)), key=lambda i: scores[i])
+
+
+def pick_resume(job_title, description, profile, resumes):
+    """Index of the resume to use for a job.
+
+    If you said which resume goes with which job title (setup step 3, saved as "titles" on each resume),
+    a job whose title is closest to one of those titles gets that resume. Otherwise the resume that
+    covers the most of the skills the listing asks for is used.
+    """
+    chosen = {}
+    for i, r in enumerate((profile.get("resumes") or [])[:len(resumes)]):
+        for t in r.get("titles") or []:
+            chosen.setdefault(t, i)
+    if chosen and len(resumes) > 1:
+        targets = list(dict.fromkeys((profile.get("target_titles") or []) + list(chosen)))
+        pts, best = title_score(job_title or "", targets)
+        if pts >= 15 and best in chosen:
+            return chosen[best]
+    return best_resume(description, resumes)

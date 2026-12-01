@@ -6,7 +6,7 @@ It runs on your own computer. Your resume and everything else it learns about yo
 
 ## What it does
 
-1. **Reads your resume** (Word, PDF or text). It finds your name and contact details, city, recent job titles, years of experience, skills and achievements. A setup page shows what it found so you can fix anything it got wrong.
+1. **Reads your resume** (Word, PDF or text). It finds your name and contact details, city, recent job titles, years of experience, skills and achievements. A short setup walkthrough shows what it found so you can fix anything it got wrong, name each of your resumes, and choose the jobs you want.
 2. **Searches for jobs** using your job titles as keywords. You choose **Remote**, **Hybrid**, **On-site** or any mix, plus your area (for example "New York, NY"). Hybrid and on-site jobs are only kept if they're in your metro area. Remote jobs are only kept if they're open to people in your country.
 3. **Scores every job two ways:**
    - **Match** (0 to 100): how well the job fits what you're looking for, based on title, skills, pay, location and level.
@@ -94,8 +94,15 @@ python main.py
 
 Your browser opens the app at `http://127.0.0.1:8765`.
 
-1. **Upload your resume.** You can add more than one version later (for example a technical one and a general one). For each job, the app uses the version that covers the most of the skills it asks for. When you update your resume, click **Resumes** at the top of the app and use **Upload new version**. The old file is kept, and jobs waiting for review are scored again against the new version.
-2. **Check your profile.** Fix your job titles, skills and contact details if needed. Tick **Remote**, **Hybrid** and/or **On-site**, enter your area, and drag the **Pay target** slider ($0 to $300k a year; $0 means any pay) to the lowest pay you want. Save. The slider is the one place Job Hunter takes your pay from: it hides jobs that list less, counts toward Match, and is the desired salary that pre-fill types into applications.
+1. **Follow the setup walkthrough.** The first time you open the app, five short steps walk you through it. You can skip any step, or skip the whole thing, and run it again any time from **My profile** (**Run setup again**).
+   - **Your resumes.** Upload one or more and give each one your own name, such as *Nursing*, *Marketing* or *IT Support*.
+   - **Jobs you want.** Tick the job titles found on your resumes and type any others. These titles (plus any extra search words) are what Job Hunter searches for. Add words to skip (for example *intern* or *night shift*), tick **Remote**, **Hybrid** and/or **On-site**, and enter your area.
+   - **Which resume for which job.** If you have more than one resume, choose the one to send for each job title. A job uses the resume chosen for the title it's closest to; for titles left on **Let Job Hunter pick**, it uses the resume that covers the most of the skills the listing asks for.
+   - **Your skills.** Tick the skills you have (see [Choosing your skills](#choosing-your-skills)).
+   - **Finish.** Check the summary, then start your first search or check your contact details in My profile.
+
+   When you update a resume later, click **Resumes** at the top of the app and use **Upload new version**. The old file is kept, its name and the jobs it's used for stay the same, and jobs waiting for review are scored again.
+2. **Check your profile.** Fix your contact details if needed (they fill in applications), and drag the **Pay target** slider ($0 to $300k a year; $0 means any pay) to the lowest pay you want. Save. The slider is the one place Job Hunter takes your pay from: it hides jobs that list less, counts toward Match, and is the desired salary that pre-fill types into applications.
 3. **Click "Search for new jobs".** The button is at the top of every page. The first search takes a minute or two, and you can keep using the app while it runs.
 4. **Review your matches.** Filter by Remote / Hybrid / On-site and by Fit. Open a job to read and edit its cover letter.
 5. **Click "Pre-fill application".** A browser window opens with the form filled in. Answer anything left blank, check everything, and click Submit. Then click **Mark applied**.
