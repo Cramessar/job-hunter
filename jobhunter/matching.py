@@ -55,6 +55,11 @@ def resume_low(profile, resume_texts):
     return (" ".join(resume_texts) + " " + " ".join(profile.get("skills") or [])).lower()
 
 
+def _in_chosen_state(j, profile):
+    from .government import in_chosen_state    # imported here: government imports sources, which imports us
+    return in_chosen_state(j, profile)
+
+
 def score_job(j, profile, rlow):
     """Return (match 0-100, reasons) or None when the job doesn't fit your filters."""
     s = profile["search"]
@@ -77,10 +82,13 @@ def score_job(j, profile, rlow):
     else:
         city = (s.get("location") or profile.get("city") or "").split(",")[0]
         state = profile.get("state") or (s.get("location", "").split(",")[1].strip() if "," in s.get("location", "") else "")
-        if not is_local(j.get("location"), city, state):
+        if is_local(j.get("location"), city, state):
+            loc_pts = 5
+            reasons.append(f"{wp} near you")
+        elif _in_chosen_state(j, profile):
+            reasons.append(f"{wp} in {j.get('location')} (government jobs state)")
+        else:
             return None
-        loc_pts = 5
-        reasons.append(f"{wp} near you")
     # title
     targets = list(dict.fromkeys((profile.get("target_titles") or []) + (s.get("keywords") or [])))
     tpts, tmatch = title_score(title, targets)
@@ -90,6 +98,11 @@ def score_job(j, profile, rlow):
     # skills
     hits = [k for k in profile.get("skills") or [] if sk.has_term(k, text)]
     skill_pts = min(30, 3 * len(hits))
+    if j.get("source") == "workday" and not (j.get("description") or "").strip():
+        # The site wouldn't show the full posting, so skills can't be counted. Give the points a posting
+        # usually earns instead of zero, so a strong title match still shows up.
+        skill_pts = 9
+        reasons.append("full posting not loaded; open the listing to check skills")
     if hits:
         reasons.append("skills: " + ", ".join(sk.display(h) for h in hits[:8]))
     score = tpts + skill_pts + loc_pts

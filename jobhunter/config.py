@@ -59,10 +59,12 @@ DEFAULT_PROFILE = {
         "exclude_words": ["intern", "internship"],
         "max_age_days": 30,
         "min_match": 40,
+        "gov_state": "",          # state for government jobs (state/city boards + federal jobs there), e.g. "NY"
     },
     "api_keys": {                 # optional extra job sources (free keys)
         "adzuna_app_id": "", "adzuna_app_key": "",
         "usajobs_email": "", "usajobs_key": "",
+        "usajobs_enabled": False,   # USAJOBS search is off until you set it up (My profile > Set up USAJOBS)
         "themuse_key": "",
     },
 }
@@ -99,7 +101,11 @@ def load_profile():
     if not os.path.exists(p):
         return None
     with open(p, encoding="utf-8") as f:
-        return _merge(DEFAULT_PROFILE, json.load(f))
+        stored = json.load(f)
+    keys = stored.get("api_keys") or {}
+    if keys.get("usajobs_key") and "usajobs_enabled" not in keys:
+        keys["usajobs_enabled"] = True      # set up before the on/off switch existed: keep it on
+    return _merge(DEFAULT_PROFILE, stored)
 
 
 def save_profile(profile):

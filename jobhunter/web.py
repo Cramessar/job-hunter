@@ -18,10 +18,13 @@ from . import config
 from . import help as guide
 from . import insights
 from . import skills as sk
+from . import sources
 from .letters import draft_letters
-from .resume import extract_text, parse_resume
+from .resume import US_STATES, extract_text, parse_resume
 from .search import run_search
-from .store import STATUSES, add_manual, db, rescore, salary_str, set_status
+from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, add_company_note, add_manual, clean_stage,
+                    company_notes, count_company_notes, db, delete_company_note, next_stage, prev_stage, rescore,
+                    salary_str, set_interview, set_status)
 
 PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
 MAX_UPLOAD = 10 * 1024 * 1024
@@ -44,12 +47,12 @@ nav a.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}nav .lab{
 .why{font-size:13px;color:var(--mute);margin-top:4px}.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 button,.b{font:inherit;font-size:14px;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
 button.p,.b.p{background:var(--acc);border-color:var(--acc);color:var(--bg)}
-textarea,input[type=text],input[type=number],input[type=email],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea,input[type=text],input[type=number],input[type=email],input[type=date],select{width:100%;font:14px/1.5 system-ui,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 textarea{min-height:90px}textarea.letter{min-height:340px}label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
 .payrow{display:flex;gap:12px;align-items:center}.payrow input[type=range]{flex:1;accent-color:var(--acc)}
 .payrow output{font-weight:600;font-variant-numeric:tabular-nums;min-width:90px;text-align:right}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.checks label{display:inline-flex;gap:6px;align-items:center;margin-right:16px;color:var(--ink);font-size:15px}
-pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}
+pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}input.round{width:9em;margin-right:4px;padding:5px 8px}
 .flash{background:var(--acc2);color:var(--acc);padding:8px 12px;border-radius:8px}.warn{background:var(--warn2);color:var(--warn);padding:8px 12px;border-radius:8px}
 .log{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;color:var(--mute)}
 a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-weight:600}.scroll{overflow-x:auto}
@@ -76,10 +79,10 @@ def search_bar():
 
 
 # Reload the job list every few seconds while a search runs, but never while you're typing or have
-# unsaved text in a box (for example a half-pasted job link).
+# text you typed but haven't saved in a box (for example a half-pasted job link).
 AUTO_REFRESH_JS = """<script>(function(){var done=false;function tick(){if(done)return;var a=document.activeElement;
 var typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-var filled=[].some.call(document.querySelectorAll('textarea,input[type=text],input:not([type])'),function(e){return e.value});
+var filled=[].some.call(document.querySelectorAll('textarea,input[type=text],input:not([type])'),function(e){return e.value!==e.defaultValue});
 if(typing||filled){setTimeout(tick,4000);return;}done=true;location.reload();}
 window.addEventListener('load',function(){setTimeout(tick,4000);});})();</script>"""
 
@@ -102,10 +105,19 @@ def shell(title, body, refresh=False, search=True, page=None):
     return guide.add_tips(out)
 
 
-def post_btn(action, fields, label, primary=False):
+def post_btn(action, fields, label, primary=False, confirm=""):
     hidden = "".join(f'<input type="hidden" name="{esc(k)}" value="{esc(str(v))}">' for k, v in fields.items())
-    return (f'<form class="inline" method="post" action="{action}">{hidden}'
+    ask = f' onsubmit="return confirm({esc(json.dumps(confirm))})"' if confirm else ""
+    return (f'<form class="inline" method="post" action="{action}"{ask}>{hidden}'
             f'<button class="{"p" if primary else ""}">{esc(label)}</button></form>')
+
+
+REMOVE_ASK = "Remove this job you added? It will be deleted from Job Hunter."
+
+
+def remove_btn(r, f):
+    """Delete button for a job you added yourself (paste-a-link or the form). Found jobs use Skip instead."""
+    return post_btn("/action", dict(f, do="remove"), "Remove", confirm=REMOVE_ASK) if r["source"] == "manual" else ""
 
 
 def flash_html(msg):
@@ -152,6 +164,17 @@ def pay_slider(p):
             'pre-fill uses it when an application asks for your desired salary. $0 means any pay.</p></div>')
 
 
+def gov_state_select(cur):
+    """Drop-down of US states for government jobs; states with a connected state board say so."""
+    from .government import state_boards
+    cur = (cur or "").upper()
+    opts = [f'<option value=""{" selected" if not cur else ""}>None</option>']
+    for code, name in sorted(US_STATES.items(), key=lambda x: x[1]):
+        tag = " (state + federal)" if state_boards(code) else ""
+        opts.append(f'<option value="{code}"{" selected" if code == cur else ""}>{esc(name)}{tag}</option>')
+    return f'<select id="gov_state" name="gov_state">{"".join(opts)}</select>'
+
+
 def settings_page(p, flash=""):
     s = p["search"]
     k = p.get("api_keys") or {}
@@ -182,6 +205,13 @@ Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skill
 <div><label>Ignore listings older than (days)</label>{inp("max_age_days", s.get("max_age_days"), "number")}</div>
 <div><label>Only show jobs with a Match of at least</label>{inp("min_match", s.get("min_match"), "number")}</div></div></div>
 
+<div class="card"><h2 style="margin-top:0">Government jobs</h2>
+<label for="gov_state">State</label>{gov_state_select(s.get("gov_state"))}
+<p class="mute">For the state you pick, Job Hunter searches the state's own job board where it allows automated
+searching (marked "state + federal") and federal jobs located there (USAJOBS, if you've added a key below).
+Government jobs in that state show even outside your area. Other states post on GovernmentJobs.com, which doesn't
+allow automated searching, so only their federal jobs show.</p></div>
+
 <div class="card"><h2 style="margin-top:0">Your skills</h2>
 <label>Comma separated. Add skills you have that your resume doesn't mention yet.</label>
 <textarea name="skills">{esc(", ".join(sk.display(x) for x in p.get("skills") or []))}</textarea>
@@ -202,12 +232,46 @@ Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skill
 
 <details class="card"><summary><b>Optional: more job sources (free API keys)</b></summary>
 <p class="mute">Adzuna covers jobs at local employers in any US city, which is the best source for on-site and hybrid roles.
-Get a free key at developer.adzuna.com. USAJOBS lists US government jobs; get a key at developer.usajobs.gov.</p><div class="grid">
+Get a free key at developer.adzuna.com.</p>
+<p><b>USAJOBS (US federal government jobs): {"On" if k.get("usajobs_enabled") and k.get("usajobs_key") else "Off"}.</b>
+It needs a little extra setup: your own free API key. <a href="/usajobs">Set up USAJOBS</a></p><div class="grid">
 <div><label>Adzuna app ID</label>{inp("adzuna_app_id", k.get("adzuna_app_id"))}</div><div><label>Adzuna app key</label>{inp("adzuna_app_key", k.get("adzuna_app_key"))}</div>
-<div><label>USAJOBS email</label>{inp("usajobs_email", k.get("usajobs_email"))}</div><div><label>USAJOBS key</label>{inp("usajobs_key", k.get("usajobs_key"))}</div>
 <div><label>The Muse key (optional, raises its rate limit)</label>{inp("themuse_key", k.get("themuse_key"))}</div></div></details>
 <div class="btns"><button class="p">Save profile</button></div></form>"""
     return shell("My profile", body)
+
+
+def usajobs_page(p, flash=""):
+    """Step-by-step setup for the optional USAJOBS (federal jobs) search."""
+    k = p.get("api_keys") or {}
+    on = bool(k.get("usajobs_enabled"))
+    ready = bool(k.get("usajobs_email") and k.get("usajobs_key"))
+    status = ("On" if on and ready else "Off (add your key first)" if on else "Off")
+    body = f"""{flash_html(flash)}
+<div class="card"><h2 style="margin-top:0">Set up USAJOBS (federal government jobs)</h2>
+<p>USAJOBS is the official site for US federal jobs. Searching it needs a little extra setup: <b>your own free API key</b>.
+Each person who uses Job Hunter requests their own key; keys aren't shared. Your key is saved only in your
+<code>my-data</code> folder on this computer, which is never uploaded to GitHub.</p>
+<p><b>Status: {status}</b></p>
+<ol>
+<li><b>Request a key.</b> Open <a href="https://developer.usajobs.gov/apirequest/" target="_blank" rel="noopener">developer.usajobs.gov/apirequest</a>,
+fill in your name and email, and submit. It's free.</li>
+<li><b>Check your email.</b> USAJOBS emails you the key, usually within minutes. Check spam if it doesn't arrive.</li>
+<li><b>Enter it below</b> with <b>the same email you used to request it</b>. USAJOBS checks that the two match.</li>
+<li><b>Turn on USAJOBS search</b>, then click <b>Save</b>.</li>
+<li><b>Click Test my key.</b> Job Hunter runs one small search and tells you whether USAJOBS accepted it.</li>
+<li><b>Search for new jobs</b> from the Jobs page. Federal matches say "usajobs" next to the company. You apply on
+USAJOBS itself, which signs you in with Login.gov; Job Hunter never submits anything for you.</li>
+</ol>
+<p class="mute">Pick a state under <b>Government jobs</b> in <a href="/settings">My profile</a> to also get federal
+jobs located in that state.</p>
+<form method="post" action="/usajobs"><div class="grid">
+<div><label>Email you requested the key with</label><input type="email" name="usajobs_email" value="{esc(k.get("usajobs_email") or "")}"></div>
+<div><label>USAJOBS API key</label><input type="password" name="usajobs_key" value="{esc(k.get("usajobs_key") or "")}" autocomplete="off"></div></div>
+<div class="checks"><label><input type="checkbox" name="usajobs_enabled" value="1"{" checked" if on else ""}> Turn on USAJOBS search</label></div>
+<div class="btns"><button class="p">Save</button></div></form>
+<div class="btns">{post_btn("/usajobs/test", {}, "Test my key")}</div></div>"""
+    return shell("USAJOBS setup", body, page="usajobs")
 
 
 def apply_parsed(p, parsed, overwrite_empty_only):
@@ -250,7 +314,9 @@ def save_settings_form(p, f):
     s["min_salary"] = max(0, min(config.PAY_MAX, num((f.get("min_salary") or [""])[0])))
     s["max_age_days"] = num((f.get("max_age_days") or [""])[0], 30)
     s["min_match"] = num((f.get("min_match") or [""])[0], 40)
-    for key in ("adzuna_app_id", "adzuna_app_key", "usajobs_email", "usajobs_key", "themuse_key"):
+    g = (f.get("gov_state") or [""])[0].strip().upper()
+    s["gov_state"] = g if g in US_STATES else ""
+    for key in ("adzuna_app_id", "adzuna_app_key", "themuse_key"):     # USAJOBS has its own page: /usajobs
         p.setdefault("api_keys", {})[key] = (f.get(key) or [""])[0].strip()
     return p
 
@@ -268,9 +334,30 @@ def ago(iso):
     return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
 
 
+def nice_date(iso):
+    """'2026-12-01' -> 'Tue, Dec 1'."""
+    try:
+        d = dt.date.fromisoformat(iso or "")
+    except ValueError:
+        return iso or ""
+    return f"{d:%a}, {d:%b} {d.day}"
+
+
+def stage_text(r):
+    """'Interview 2 · next Tue, Dec 1' for jobs you're interviewing for."""
+    if r["status"] != "interview":
+        return ""
+    bits = [r["interview_stage"] or INTERVIEW_STAGES[1]]
+    if r["next_interview"]:
+        bits.append("next " + nice_date(r["next_interview"]))
+    return " · ".join(bits)
+
+
 def track_line(r):
     """'Applied 9 days ago · follow-up due' for jobs you've applied to."""
     bits = []
+    if stage_text(r):
+        bits.append(stage_text(r))
     if r["applied_at"]:
         bits.append("Applied " + ago(r["applied_at"]))
     if r["interview_at"]:
@@ -293,10 +380,13 @@ def status_buttons(r, f):
         acts = [post_btn("/action", dict(f, do="interview"), "Got an interview", True)]
         if not r["followed_up_at"]:
             acts.append(post_btn("/action", dict(f, do="followed"), "I followed up"))
-        return acts + [post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
+        return acts + [company_notes_link(r), post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "interview":
-        return [post_btn("/action", dict(f, do="offer"), "Got an offer", True),
-                post_btn("/action", dict(f, do="rejected"), "Rejected")]
+        return [post_btn("/action", dict(f, do="nextround"), "Next round", True),
+                post_btn("/action", dict(f, do="prevround"), "Back a round"), stage_quick(r, f.get("back", "/")),
+                company_notes_link(r),
+                post_btn("/action", dict(f, do="offer"), "Got an offer"),
+                post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
     if st == "ghosted":
         return [post_btn("/action", dict(f, do="interview"), "They replied: interview", True),
                 post_btn("/action", dict(f, do="rejected"), "Rejected"),
@@ -353,6 +443,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss=""):
             acts.append(post_btn("/action", dict(f, do="skipped"), "Skip"))
         else:
             acts += status_buttons(r, f)
+        acts.append(remove_btn(r, f))
         sal = salary_str(r)
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
@@ -388,12 +479,84 @@ If a site can't be read, fill in the details below yourself.</p>
             "looking for (title, skills, pay, location). <b>Fit</b> = how many of the listing's skills are on your "
             f"resume. Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
             f"<section class=\"status\" data-tour=\"tabs\"><h3 class=\"sec\">Job Status</h3><nav>{nav}</nav></section>"
-            f"{filt}{''.join(cards)}{add}")
+            f"{filt}{''.join(cards)}{add}{STAGE_LIST}")
     return shell("Job Hunter", body, refresh=running)
 
 
+STAGE_LIST = ('<datalist id="stages">' + "".join(f'<option value="{esc(x)}">' for x in STAGE_SUGGESTIONS)
+              + "</datalist>")
+
+
+def company_notes_link(r, con=None):
+    """'Company notes (3)' on list cards, linking to the notes on the job page."""
+    n = count_company_notes(con or db(), r["company"])
+    return (f'<a class="b" href="/job?id={urllib.parse.quote(r["id"])}#company-notes">'
+            f'Company notes{f" ({n})" if n else ""}</a>')
+
+
+def note_date(iso):
+    """When a note was saved, as a local date like 'Mon, Nov 30'."""
+    try:
+        return nice_date(dt.datetime.fromisoformat(iso).astimezone().date().isoformat())
+    except (TypeError, ValueError):
+        return ""
+
+
+def company_notes_card(con, r, back):
+    """Running notes about the company: research, people you met, what each round covered."""
+    rows = company_notes(con, r["company"])
+    stage = ((r["interview_stage"] or INTERVIEW_STAGES[1]) if r["status"] == "interview"
+             else "Before interviews" if r["status"] == "applied" else "")
+    items = "".join(
+        f'<div class="card"><div class="mute">{esc(note_date(n["created"]))}'
+        f'{" · " + esc(n["stage"]) if n["stage"] else ""}</div>'
+        f'<div style="white-space:pre-wrap;margin:6px 0">{esc(n["note"] or "")}</div>'
+        f'<form method="post" action="/cnote/delete" onsubmit="return confirm(\'Delete this note?\')">'
+        f'<input type="hidden" name="id" value="{esc(r["id"])}"><input type="hidden" name="nid" value="{n["id"]}">'
+        f'<input type="hidden" name="back" value="{esc(back)}#company-notes"><button>Delete note</button></form></div>'
+        for n in rows)
+    return (f'<div class="card" id="company-notes" data-tour="company-notes"><b>What you\'ve learned about '
+            f'{esc(r["company"] or "this company")}</b> <span class="mute">(kept from one round to the next, and '
+            f'shared by every job at this company)</span>'
+            f'<form method="post" action="/cnote/add"><input type="hidden" name="id" value="{esc(r["id"])}">'
+            f'<input type="hidden" name="back" value="{esc(back)}#company-notes">'
+            f'<textarea name="note" placeholder="Products, culture, people you spoke with, questions they asked, '
+            f'what to prepare next time"></textarea>'
+            f'<label>Round</label><input type="text" class="round" name="stage" list="stages" maxlength="40" '
+            f'value="{esc(stage)}"><div class="btns"><button class="p">Add note</button></div></form>'
+            f'{items or "<p class=mute>No notes yet.</p>"}</div>')
+
+
+def stage_quick(r, back):
+    """Small 'Round: [___] Set round' box on list cards, to type any round directly."""
+    return (f'<form class="inline" method="post" action="/stage"><input type="hidden" name="id" value="{esc(r["id"])}">'
+            f'<input type="hidden" name="back" value="{esc(back)}">'
+            f'<input type="text" class="round" name="stage" list="stages" maxlength="40" '
+            f'value="{esc(r["interview_stage"] or "")}" aria-label="Interview round">'
+            f'<button>Set round</button></form>')
+
+
+def stage_card(r, back):
+    """The Interviews card: round, next interview date and notes."""
+    if r["status"] not in ("applied", "interview", "offer"):
+        return ""
+    cur = (r["interview_stage"] or INTERVIEW_STAGES[1]) if r["status"] == "interview" else (r["interview_stage"] or "")
+    return (f'<div class="card" data-tour="interviews"><b>Interviews</b> <span class="mute">(type or pick the round '
+            f"you're at, e.g. Interview 4 or Panel; setting one moves this job to Interview. Add the date of your next "
+            f'one so it shows on your lists)</span>'
+            f'<form method="post" action="/stage"><input type="hidden" name="id" value="{esc(r["id"])}">'
+            f'<input type="hidden" name="back" value="{esc(back)}"><input type="hidden" name="full" value="1">'
+            f'<label>Round</label><input type="text" name="stage" list="stages" maxlength="40" '
+            f'value="{esc(cur)}" placeholder="e.g. Interview 2">'
+            f'<label>Next interview</label><input type="date" name="next" value="{esc(r["next_interview"] or "")}">'
+            f'<label>Notes (who you met, what they asked, what to prepare)</label>'
+            f'<textarea name="notes">{esc(r["interview_notes"] or "")}</textarea>'
+            f'<div class="btns"><button class="p">Save</button></div></form></div>')
+
+
 def job_page(p, job_id, flash=""):
-    r = db().execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    con = db()
+    r = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not r:
         return shell("Not found", "<p>Job not found. <a href='/'>Back</a></p>")
     back = f"/job?id={urllib.parse.quote(job_id)}"
@@ -405,16 +568,17 @@ def job_page(p, job_id, flash=""):
     rname = resumes[r["resume"]]["label"] if resumes and r["resume"] < len(resumes) else "none"
     body = f"""<p><a href="/?s={r['status']}">&larr; Back</a></p>{flash_html(flash)}
 <h1>{esc(r['title'])}</h1><p class="mute">{esc(r['company'])} · {esc(r['location'] or '')} · {esc(r['workplace'] or '')} ·
-{salary_str(r) or 'pay not listed'} · status: {r['status']}</p>
+{salary_str(r) or 'pay not listed'} · status: {r['status']}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''}</p>
 <div class="btns" data-tour="job-actions">{post_btn('/action', dict(f, do='fill'), 'Pre-fill application', True)}
 <a class="b" href="{esc(r['apply_url'])}" target="_blank" rel="noopener">Open listing</a>
 {post_btn('/action', dict(f, do='applied'), 'Mark applied')}{post_btn('/action', dict(f, do='regen'), 'Rewrite cover letter')}
-{post_btn('/action', dict(f, do='skipped', back='/'), 'Skip')}</div>
+{post_btn('/action', dict(f, do='skipped', back='/'), 'Skip')}{remove_btn(r, dict(f, back='/'))}</div>
 <div class="card" data-tour="scores"><b>Match {r['score']}/100</b> <span class="mute">{esc(r['reasons'] or '')}</span><br>
 <b>Fit {r['fit']}/100 ({esc(r['fit_label'] or '')})</b> <span class="mute">share of this listing's skills that are on your resume</span><br>
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}</div>
+{stage_card(r, back)}{company_notes_card(con, r, back)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -512,6 +676,19 @@ def progress_page(p, flash=""):
                         f'{when(r["applied_at"])}</div></div><div class="btns">'
                         f'{act(r, "interview", "Got an interview", True)}{act(r, "rejected", "Mark rejected")}</div></div>'
                         for r in waiting) or '<p class="mute">Nothing else waiting.</p>'))
+    interviewing = con.execute("SELECT * FROM jobs WHERE status='interview' "
+                               "ORDER BY next_interview IS NULL, next_interview, interview_at DESC").fetchall()
+    interviews_html = (f'<h2 data-tour="interviewing">Interviewing ({len(interviewing)})</h2>'
+                       '<p class="mute">Jobs you\'re interviewing for, soonest interview first. Click <b>Next round</b> '
+                       'after each interview, and add the date of the next one on the job page.</p>'
+                       + ("".join(
+                           f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">'
+                           f'{esc(r["title"])}</a></div><div class="mute">{esc(r["company"])} · '
+                           f'{esc(stage_text(r))}</div></div><div class="btns">'
+                           f'{act(r, "nextround", "Next round", True)}{act(r, "prevround", "Back a round")}'
+                           f'{stage_quick(r, "/progress")}{act(r, "offer", "Got an offer")}'
+                           f'{act(r, "rejected", "Mark rejected")}</div></div>'
+                           for r in interviewing) or '<p class="mute">No interviews yet.</p>'))
     rejected = con.execute("SELECT * FROM jobs WHERE status='rejected' ORDER BY closed_at DESC").fetchall()
     rejected_html = (f'<h2 data-tour="rejected">Rejected ({len(rejected)})</h2>'
                      '<p class="mute">Jobs that turned you down. Marked one by mistake? Click <b>Undo</b> to move it '
@@ -530,7 +707,7 @@ Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up mo
 <p class="mute">Applications from {insights.FOLLOW_UP_DAYS}+ days ago that you haven't followed up on. A short, polite note to the
 recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once you've sent it.</p>
 {due_html or '<p class="mute">Nothing due right now.</p>'}
-{waiting_html}{rejected_html}"""
+{interviews_html}{waiting_html}{rejected_html}{STAGE_LIST}"""
     return shell("Progress", body)
 
 
@@ -627,8 +804,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _redirect(self, to, msg=""):
+        to, hash_, frag = to.partition("#")
         if msg:
             to += ("&" if "?" in to else "?") + "m=" + urllib.parse.quote(msg)
+        to += hash_ + frag
         self.send_response(303)
         self.send_header("Location", to)
         self.end_headers()
@@ -652,6 +831,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(skills_page(p, g("scope", "active") if g("scope") in SCOPES else "active", days))
         if u.path == "/progress":
             return self._send(progress_page(p, g("m")))
+        if u.path == "/usajobs":
+            return self._send(usajobs_page(p, g("m")))
         if u.path == "/answers":
             return self._send(answers_page(g("m")))
         if u.path == "/":
@@ -690,6 +871,21 @@ class Handler(BaseHTTPRequestHandler):
             config.save_profile(p)
             dropped = rescore(p)
             return self._redirect("/settings", "Saved." + (f" Removed {dropped} jobs that no longer fit." if dropped else ""))
+        if self.path == "/usajobs":
+            k = p.setdefault("api_keys", {})
+            k["usajobs_email"], k["usajobs_key"] = g("usajobs_email").strip(), g("usajobs_key").strip()
+            k["usajobs_enabled"] = bool(g("usajobs_enabled"))
+            config.save_profile(p)
+            msg = ("Saved. USAJOBS search is on. Click Test my key to check it." if k["usajobs_enabled"] and k["usajobs_key"]
+                   else "Saved. USAJOBS search is on, but it won't run until you add your key." if k["usajobs_enabled"]
+                   else "Saved. USAJOBS search is off.")
+            return self._redirect("/usajobs", msg)
+        if self.path == "/usajobs/test":
+            k = p.get("api_keys") or {}
+            ok, msg = sources.usajobs_test(k.get("usajobs_email"), k.get("usajobs_key"))
+            if ok and not k.get("usajobs_enabled"):
+                msg += " USAJOBS search is still off: tick Turn on USAJOBS search and click Save."
+            return self._redirect("/usajobs", msg)
         if self.path == "/resume/remove":
             p["resumes"] = [r for r in p.get("resumes") or [] if r["file"] != g("file")]
             config.save_profile(p)
@@ -738,7 +934,32 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("UPDATE jobs SET cover_letter=?, updated=? WHERE id=?", (g("letter"), now, jid))
             con.commit()
             return self._redirect(f"/job?id={urllib.parse.quote(jid)}", "Saved.")
-        back = g("back") if g("back").startswith("/") else "/"
+        back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
+        if self.path == "/cnote/add":
+            ok = add_company_note(con, jid, g("note"), g("stage"), now)
+            return self._redirect(back, "Note saved." if ok else "Type a note first.")
+        if self.path == "/cnote/delete":
+            delete_company_note(con, jid, g("nid"))
+            return self._redirect(back, "Note deleted.")
+        if self.path == "/stage":
+            # The job page sends round, date and notes; the quick box on the lists sends only the round.
+            full = bool(g("full"))
+            stage, nxt = clean_stage(g("stage")), g("next").strip()
+            if nxt:
+                try:
+                    dt.date.fromisoformat(nxt)
+                except ValueError:
+                    return self._redirect(back, "Enter the date as YYYY-MM-DD.")
+            row = con.execute("SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()
+            if not row:
+                return self._redirect("/", "Job not found.")
+            if stage and row["status"] != "interview":
+                set_status(con, jid, "interview", now)
+            if full:
+                set_interview(con, jid, stage, nxt, g("notes").strip(), now)
+                return self._redirect(back, "Interview details saved.")
+            set_interview(con, jid, stage, now=now)
+            return self._redirect(back, f"Set the round to {stage}." if stage else "Cleared the round.")
         action, msg = g("do"), ""
         if action in STATUSES:
             set_status(con, jid, action, now)
@@ -746,6 +967,21 @@ class Handler(BaseHTTPRequestHandler):
                    "skipped": "Skipped.", "saved": "Saved for later.", "interview": "Nice! Marked as interview.",
                    "offer": "Congratulations! Marked as offer.", "rejected": "Marked as rejected.",
                    "ghosted": "Marked as no reply.", "new": "Moved back to New."}[action]
+        elif action in ("nextround", "prevround"):
+            row = con.execute("SELECT company, status, interview_stage FROM jobs WHERE id=?", (jid,)).fetchone()
+            if row:
+                if row["status"] != "interview":
+                    set_status(con, jid, "interview", now)
+                    stage = INTERVIEW_STAGES[1]
+                else:
+                    cur = row["interview_stage"] or INTERVIEW_STAGES[1]
+                    stage = next_stage(cur) if action == "nextround" else prev_stage(cur)
+                con.execute("UPDATE jobs SET interview_stage=?, updated=? WHERE id=?", (stage, now, jid))
+                if action == "nextround":   # the old date belonged to the round you just finished
+                    con.execute("UPDATE jobs SET next_interview=NULL WHERE id=?", (jid,))
+                con.commit()
+                msg = (f"Moved {row['company']} to {stage}. Add the date on the job page." if action == "nextround"
+                       else f"Moved {row['company']} back to {stage}.")
         elif action == "followed":
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()
@@ -760,6 +996,12 @@ class Handler(BaseHTTPRequestHandler):
                              stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
             log.close()
             msg = "Opening the application in a new browser window. Check it, click Submit, then Mark applied here."
+        elif action == "remove":
+            gone = con.execute("DELETE FROM jobs WHERE id=? AND source='manual'", (jid,)).rowcount
+            con.commit()
+            msg = "Removed the job you added." if gone else "Only jobs you added yourself can be removed. Use Skip for the others."
+            if back.startswith("/job?"):
+                back = "/"
         elif action == "regen":
             con.execute("UPDATE jobs SET cover_letter=NULL WHERE id=?", (jid,))
             con.commit()
