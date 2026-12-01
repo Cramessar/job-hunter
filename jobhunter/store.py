@@ -11,7 +11,44 @@ from .resume import extract_text
 
 STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "ghosted", "skipped"]
 # Columns added after the first release; db() adds them to older databases.
-LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT"}
+LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT",
+                 "interview_stage": "TEXT", "next_interview": "TEXT", "interview_notes": "TEXT"}
+# Rounds of interviews, in order. A job marked "interview" starts at Interview 1.
+INTERVIEW_STAGES = ["Phone screen", "Interview 1", "Interview 2", "Interview 3", "Final round"]
+
+
+# Extra suggestions for the round box; you can also type any round name.
+STAGE_SUGGESTIONS = INTERVIEW_STAGES + ["Interview 4", "Panel", "Take-home task"]
+
+
+def _stage_number(stage):
+    m = re.fullmatch(r"(?i)\s*(?:interview|round)\s*(\d+)\s*", stage or "")
+    return int(m.group(1)) if m else None
+
+
+def next_stage(stage):
+    """One round on: Phone screen -> Interview 1 -> Interview 2 ... (keeps counting past 3)."""
+    n = _stage_number(stage)
+    if n is not None:
+        return f"Interview {n + 1}"
+    if not stage or stage == "Phone screen":
+        return "Interview 1"
+    return "Final round"
+
+
+def prev_stage(stage):
+    """One round back: Interview 2 -> Interview 1 -> Phone screen."""
+    n = _stage_number(stage)
+    if n is not None:
+        return f"Interview {n - 1}" if n > 1 else "Phone screen"
+    if stage == "Final round":
+        return "Interview 3"
+    return "Phone screen"
+
+
+def clean_stage(text):
+    """Any round name you type (e.g. Interview 4, Panel), tidied and kept short."""
+    return re.sub(r"\s+", " ", text or "").strip()[:40]
 
 COLUMNS = """id TEXT PRIMARY KEY, source TEXT, title TEXT, company TEXT, location TEXT, workplace TEXT,
     url TEXT, apply_url TEXT, description TEXT, posted TEXT, salary_min REAL, salary_max REAL,
@@ -28,7 +65,49 @@ def db():
     for col, typ in LATER_COLUMNS.items():
         if col not in have:
             con.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
+    # What you've learned about a company, kept across interview rounds and across jobs at that company.
+    con.execute("""CREATE TABLE IF NOT EXISTS company_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, company_key TEXT, company TEXT, created TEXT,
+        stage TEXT, job_id TEXT, note TEXT)""")
     return con
+
+
+def company_key(name):
+    """'Wealth.com', 'wealth com' and 'Wealth.com, Inc.' all count as the same company."""
+    k = re.sub(r"[^a-z0-9]", "", (name or "").lower())
+    return re.sub(r"(inc|llc|ltd|corp|corporation|co)$", "", k) or k
+
+
+def company_notes(con, company):
+    """Notes about this company, newest first."""
+    return con.execute("SELECT * FROM company_notes WHERE company_key=? ORDER BY created DESC, id DESC",
+                       (company_key(company),)).fetchall()
+
+
+def count_company_notes(con, company):
+    return con.execute("SELECT COUNT(*) FROM company_notes WHERE company_key=?",
+                       (company_key(company),)).fetchone()[0]
+
+
+def add_company_note(con, job_id, note, stage=None, now=None):
+    """Save a note about the company behind this job. Returns False if the job or the note is missing."""
+    r = con.execute("SELECT company FROM jobs WHERE id=?", (job_id,)).fetchone()
+    note = (note or "").strip()
+    if not r or not note:
+        return False
+    now = now or dt.datetime.now(dt.timezone.utc).isoformat()
+    con.execute("INSERT INTO company_notes(company_key, company, created, stage, job_id, note) VALUES (?,?,?,?,?,?)",
+                (company_key(r["company"]), r["company"], now, clean_stage(stage) or None, job_id, note[:20000]))
+    con.commit()
+    return True
+
+
+def delete_company_note(con, job_id, note_id):
+    """Delete a note, but only one about this job's company."""
+    r = con.execute("SELECT company FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if r:
+        con.execute("DELETE FROM company_notes WHERE id=? AND company_key=?", (note_id, company_key(r["company"])))
+        con.commit()
 
 
 def set_status(con, job_id, status, now=None):
@@ -38,15 +117,27 @@ def set_status(con, job_id, status, now=None):
     if status == "applied":   # also used to undo a rejection
         con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), closed_at=NULL WHERE id=?", (now, job_id))
     elif status == "interview":
-        con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), interview_at=COALESCE(interview_at, ?) "
-                    "WHERE id=?", (now, now, job_id))
+        con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), interview_at=COALESCE(interview_at, ?), "
+                    "interview_stage=COALESCE(interview_stage, ?), closed_at=NULL WHERE id=?",
+                    (now, now, INTERVIEW_STAGES[1], job_id))
     elif status == "offer":
         con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), closed_at=? WHERE id=?", (now, now, job_id))
     elif status in ("rejected", "ghosted"):
         con.execute("UPDATE jobs SET closed_at=? WHERE id=?", (now, job_id))
     elif status in ("new", "saved"):
-        con.execute("UPDATE jobs SET applied_at=NULL, interview_at=NULL, followed_up_at=NULL, closed_at=NULL "
-                    "WHERE id=?", (job_id,))
+        con.execute("UPDATE jobs SET applied_at=NULL, interview_at=NULL, followed_up_at=NULL, closed_at=NULL, "
+                    "interview_stage=NULL, next_interview=NULL WHERE id=?", (job_id,))
+    con.commit()
+
+
+def set_interview(con, job_id, stage, next_date=None, notes=None, now=None):
+    """Save the interview round and, when given, the next interview date (YYYY-MM-DD or "") and notes.
+    Leave next_date and notes as None to change only the round."""
+    now = now or dt.datetime.now(dt.timezone.utc).isoformat()
+    con.execute("UPDATE jobs SET interview_stage=?, updated=? WHERE id=?", (stage or None, now, job_id))
+    if next_date is not None or notes is not None:
+        con.execute("UPDATE jobs SET next_interview=?, interview_notes=? WHERE id=?",
+                    (next_date or None, notes or None, job_id))
     con.commit()
 
 

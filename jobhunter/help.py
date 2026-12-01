@@ -44,6 +44,7 @@ TIPS = {
     "Mark applied": "Moves the job to Applied once you've submitted the application.",
     "Save for later": "Moves the job to Saved so you can come back to it.",
     "Skip": "Hides the job. You can find it again under Skipped.",
+    "Remove": "Deletes a job you added yourself. Asks first, and can't be undone.",
     "Got an interview": "Moves the job to Interview.",
     "They replied: interview": "Moves the job to Interview.",
     "I followed up": "Notes that you sent a follow-up, so the reminder goes away.",
@@ -109,6 +110,12 @@ TOURS = {
         ('[data-tour="scores"]', "Why it matched",
          "Match is how well the job fits what you want. Fit is how much of its skill list your resume covers. "
          "\"Missing\" is what to brush up on or mention if you have it."),
+        ('[data-tour="interviews"]', "Interviews",
+         "Type or pick the round you're on (any name works, like Interview 4 or Panel), add the date of "
+         "your next interview and keep notes. Setting a round moves the job to Interview."),
+        ('[data-tour="company-notes"]', "Company notes",
+         "What you've learned about this company: research, people you met, what each round covered. Notes "
+         "stay with the company, so you see them in every round and on every job there."),
         ('[data-tour="letter"]', "Cover letter",
          "Edit it here and click Save letter. Pre-fill pastes this text into the form."),
     ],
@@ -118,6 +125,9 @@ TOURS = {
         ('[data-tour="followups"]', "Follow-ups",
          "Applications from a week or more ago that you haven't followed up on. Send a short note to the "
          "recruiter, then click I followed up."),
+        ('[data-tour="interviewing"]', "Interviewing",
+         "Jobs you're interviewing for, soonest interview first. Click Next round after each interview, Back a "
+         "round to undo, or type a round in the box and click Set round."),
         ('[data-tour="waiting"]', "Waiting to hear back",
          "Every application still waiting for a reply. When a company turns you down, click Mark rejected."),
         ('[data-tour="rejected"]', "Rejected",
@@ -155,7 +165,10 @@ TOURS = {
          "Upload one or more versions. For each job, Job Hunter uses the one that covers the most of what "
          "it asks for."),
         ('[data-tour="looking-for"]', "What you're looking for",
-         "Job titles, remote, hybrid or on-site, your area, and minimum pay. The search uses these."),
+         "Job titles, remote, hybrid or on-site, and your area. The search uses these."),
+        ('[data-tour="pay"]', "Your pay target",
+         "Drag to the lowest yearly pay you want, from $0 (any pay) to $300,000. Jobs listing less are hidden, "
+         "it counts toward Match, and pre-fill uses it for desired-salary questions."),
         ('[data-tour="details"]', "Your details",
          "Used to fill in application forms. Check they're right before you pre-fill."),
     ],
