@@ -19,6 +19,7 @@ import urllib.request
 
 from .config import UA, load_companies
 from .locations import workplace
+from .resume import US_STATES
 from .matching import title_score
 
 
@@ -206,35 +207,96 @@ def src_adzuna(q):
     return out
 
 
+# Federal IT Specialist titles name a specialty in brackets, e.g. "IT Specialist (CUSTSPT)".
+USAJOBS_PAY = {"PA": 1, "PH": 2080, "PD": 260, "PW": 52, "BW": 26, "PM": 12}   # pay interval -> per year
+
+
+def _usajobs_item(item, seen):
+    d = item.get("MatchedObjectDescriptor") or {}
+    sid = item.get("MatchedObjectId") or d.get("PositionID") or d.get("PositionURI")
+    if not sid or sid in seen:
+        return None
+    seen.add(sid)
+    det = (d.get("UserArea") or {}).get("Details") or {}
+    # WhoMayApply=public still returns jobs only for veterans, Guard members or current federal staff:
+    # keep a job only when its hiring paths include "public" (or it lists none).
+    paths = [(h.get("Name") if isinstance(h, dict) else h) or "" for h in det.get("HiringPath") or []]
+    if paths and not any(p.lower() == "public" for p in paths):
+        return None
+    lo = hi = None
+    for pay in d.get("PositionRemuneration") or []:
+        mult = USAJOBS_PAY.get(pay.get("RateIntervalCode"))
+        try:
+            lo, hi = float(pay.get("MinimumRange")) * mult, float(pay.get("MaximumRange")) * mult
+            break
+        except (TypeError, ValueError):
+            continue
+    remote = str(det.get("RemoteIndicator", "")).lower() == "true"
+    telework = str(det.get("TeleworkEligible", "")).lower() == "true"
+    hint = "remote" if remote else "hybrid" if telework else "onsite"
+    places = "; ".join(p.get("LocationName", "") for p in d.get("PositionLocation") or []) \
+        or d.get("PositionLocationDisplay") or ""
+    duties = det.get("MajorDuties")
+    duties = "\n".join(duties) if isinstance(duties, list) else (duties or "")
+    who = (det.get("WhoMayApply") or {}).get("Name") or ""
+    parts = [det.get("JobSummary"), duties, d.get("QualificationSummary"),
+             f"Who may apply: {who}" if who else "", "Telework eligible" if telework else "",
+             f"Locations: {places}" if places else "",
+             "Federal job: apply on USAJOBS (you sign in with Login.gov)."]
+    agency = d.get("OrganizationName") or d.get("DepartmentName") or "U.S. Government"
+    return job("usajobs", sid, d.get("PositionTitle"), agency, "Remote, United States" if remote else places,
+               d.get("PositionURI"), (d.get("ApplyURI") or [d.get("PositionURI")])[0],
+               strip_html("\n".join(p for p in parts if p)), parse_date(d.get("PublicationStartDate")),
+               (lo, hi), hint)
+
+
+def usajobs_test(email, key):
+    """One small USAJOBS search to check a key. Returns (ok, message)."""
+    if not (email and key):
+        return False, "Enter both the email you requested the key with and the key itself."
+    headers = {"Host": "data.usajobs.gov", "User-Agent": email, "Authorization-Key": key}
+    params = {"PositionTitle": "IT Specialist", "WhoMayApply": "public", "ResultsPerPage": 1}
+    try:
+        data = http_json("https://data.usajobs.gov/api/search?" + urllib.parse.urlencode(params), headers=headers)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return False, ("USAJOBS didn't accept the key. Check that the email is exactly the one you requested "
+                           "the key with, and that the key was copied in full.")
+        return False, f"USAJOBS answered with an error (HTTP {e.code}). Try again in a few minutes."
+    except Exception as e:
+        return False, f"Couldn't reach USAJOBS ({type(e).__name__}). Check your internet connection."
+    n = (data.get("SearchResult") or {}).get("SearchResultCountAll", 0)
+    return True, f"It works: USAJOBS has {n} open IT Specialist jobs right now."
+
+
 def src_usajobs(q):
+    """US federal jobs from the official USAJOBS Search API (free key: developer.usajobs.gov).
+    Only jobs open to the public are asked for. Remote jobs come from a nationwide remote-only search;
+    hybrid and on-site jobs from a search around your location. Telework-eligible jobs count as hybrid."""
     k = q["keys"]
     if not (k.get("usajobs_email") and k.get("usajobs_key")):
         return []
     headers = {"Host": "data.usajobs.gov", "User-Agent": k["usajobs_email"], "Authorization-Key": k["usajobs_key"]}
-    out = []
+    base = {"ResultsPerPage": 250, "DatePosted": min(60, q["max_age_days"]), "WhoMayApply": "public",
+            "Fields": "full"}
+    passes = []
+    if "remote" in q["workplace"]:
+        passes.append({"RemoteIndicator": "True"})
+    if q["location"] and {"hybrid", "onsite"} & set(q["workplace"]):
+        passes.append({"LocationName": q["location"], "Radius": q["radius_miles"]})
+    state = US_STATES.get(q.get("gov_state") or "")
+    if state and {"hybrid", "onsite"} & set(q["workplace"]):
+        passes.append({"LocationName": state})      # federal jobs anywhere in the state picked in Settings
+    out, seen = [], set()
     for kw in q["keywords"][:4]:
-        params = {"Keyword": kw, "ResultsPerPage": 100, "DatePosted": min(60, q["max_age_days"])}
-        if q["location"] and ({"hybrid", "onsite"} & set(q["workplace"])) and "remote" not in q["workplace"]:
-            params["LocationName"] = q["location"]
-            params["Radius"] = q["radius_miles"]
-        data = http_json("https://data.usajobs.gov/api/search?" + urllib.parse.urlencode(params), headers=headers)
-        for item in (data.get("SearchResult") or {}).get("SearchResultItems", []):
-            d = item.get("MatchedObjectDescriptor") or {}
-            pay = (d.get("PositionRemuneration") or [{}])[0]
-            lo, hi = pay.get("MinimumRange"), pay.get("MaximumRange")
-            try:
-                lo, hi = float(lo), float(hi)
-                if pay.get("RateIntervalCode") == "PH":
-                    lo, hi = lo * 2080, hi * 2080
-            except (TypeError, ValueError):
-                lo = hi = None
-            details = ((d.get("UserArea") or {}).get("Details") or {})
-            remote = str(details.get("RemoteIndicator", "")).lower() == "true"
-            out.append(job("usajobs", d.get("PositionID") or d.get("PositionURI"), d.get("PositionTitle"),
-                           d.get("OrganizationName"), d.get("PositionLocationDisplay"), d.get("PositionURI"),
-                           (d.get("ApplyURI") or [d.get("PositionURI")])[0],
-                           strip_html(details.get("JobSummary") or d.get("QualificationSummary")),
-                           parse_date(d.get("PublicationStartDate")), (lo, hi), "remote" if remote else None))
+        for extra in passes:
+            params = dict(base, Keyword=kw, **extra)
+            data = http_json("https://data.usajobs.gov/api/search?" + urllib.parse.urlencode(params),
+                             headers=headers)
+            for item in (data.get("SearchResult") or {}).get("SearchResultItems", []):
+                j = _usajobs_item(item, seen)
+                if j:
+                    out.append(j)
     return out
 
 
@@ -381,7 +443,8 @@ def query_from_profile(profile):
     kws = [k for k in (s.get("keywords") or profile.get("target_titles") or []) if k.strip()]
     return {"keywords": kws, "location": loc, "workplace": s.get("workplace") or ["remote"],
             "country": s.get("remote_country") or "US", "radius_miles": int(s.get("radius_miles") or 30),
-            "max_age_days": int(s.get("max_age_days") or 30), "keys": profile.get("api_keys") or {}}
+            "max_age_days": int(s.get("max_age_days") or 30), "keys": profile.get("api_keys") or {},
+            "gov_state": (s.get("gov_state") or "").upper()}
 
 
 def fetch_all(profile, log=print):
@@ -394,7 +457,7 @@ def fetch_all(profile, log=print):
     tasks += [("The Muse", src_themuse, q)]
     if q["keys"].get("adzuna_app_id"):
         tasks.append(("Adzuna", src_adzuna, q))
-    if q["keys"].get("usajobs_key"):
+    if q["keys"].get("usajobs_enabled") and q["keys"].get("usajobs_key"):
         tasks.append(("USAJOBS", src_usajobs, q))
     tasks += [(f"Greenhouse/{b}", src_greenhouse, b) for b in comps.get("greenhouse", [])]
     tasks += [(f"Lever/{c}", src_lever, c) for c in comps.get("lever", [])]
@@ -403,6 +466,8 @@ def fetch_all(profile, log=print):
     terms = profile.get("workday_search") or q["keywords"] or targets
     tasks += [(f"Workday/{w.get('name')}", lambda w: src_workday(w, terms, targets), w)
               for w in comps.get("workday", []) if isinstance(w, dict) and w.get("url") and terms]
+    from . import government    # state/city government boards for the state picked in Settings
+    tasks += [(name, lambda fn: fn(), fn) for name, fn in government.tasks(profile, targets)]
     results, failed, boards = [], [], 0
     with cf.ThreadPoolExecutor(max_workers=12) as ex:
         futs = {ex.submit(fn, arg): name for name, fn, arg in tasks}
