@@ -32,9 +32,46 @@ SEARCH = {"running": False, "log": [], "finished": None, "started": None}
 _SEARCH_LOCK = threading.Lock()
 esc = html.escape
 
-CSS = """
-:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e4e3de;--acc:#2f6f4f;--acc2:#e9f2ec;--warn:#9a4b16;--warn2:#fbefe6}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#20201e;--ink:#ecebe6;--mute:#9a998f;--line:#33322e;--acc:#7cc39c;--acc2:#1f2e25;--warn:#e0a070;--warn2:#33261c}}
+# Colours. Light and dark use the same names, so every page (and anything added later that sticks to
+# var(--...) colours) switches with them. "Auto" follows the computer's own light/dark setting; picking
+# Light or Dark from the Theme menu at the top of each page overrides it and is remembered by the browser.
+LIGHT = ("--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e4e3de;--acc:#2f6f4f;--acc2:#e9f2ec;"
+         "--warn:#9a4b16;--warn2:#fbefe6;--rej:#c2453b;color-scheme:light")
+DARK = ("--bg:#161615;--card:#20201e;--ink:#ecebe6;--mute:#a3a298;--line:#3a3934;--acc:#7cc39c;--acc2:#1f2e25;"
+        "--warn:#e0a070;--warn2:#33261c;--rej:#e0675c;color-scheme:dark")
+# Dark-only touches: the guided tour's dimmed backdrop has to be darker to show on a dark page, and its
+# card gets a lighter edge because a shadow can't be seen against black.
+DARK_EXTRA = ("#tourcard{border-color:var(--mute)}",
+              ".tour-hi{box-shadow:0 0 0 4px var(--acc),0 0 0 100vmax rgba(0,0,0,.72)!important}",
+              "#tourdim{background:rgba(0,0,0,.72)}",
+              "#tourhole{box-shadow:0 0 0 200vmax rgba(0,0,0,.72)}")
+
+
+def _dark(root):
+    """Dark colours plus the dark-only rules, for one selector that means "dark mode is on"."""
+    return root + "{" + DARK + "}" + "".join(f"{root} {r}" for r in DARK_EXTRA)
+
+
+THEME_CSS = (":root{" + LIGHT + "}\n"
+             "@media (prefers-color-scheme:dark){" + _dark(":root:not([data-theme=light])") + "}\n"
+             + _dark(":root[data-theme=dark]") + "\n")
+
+# Runs in <head> before the page is drawn, so a saved choice never flashes the wrong colours. It then adds
+# the Theme menu (Auto / Light / Dark) to the top menu of every page. Other open tabs follow along.
+THEME_JS = """<script>(function(){var K='jh-theme',d=document.documentElement;
+function get(){try{var v=localStorage.getItem(K);return v==='light'||v==='dark'?v:'';}catch(e){return '';}}
+function use(v){if(v)d.setAttribute('data-theme',v);else d.removeAttribute('data-theme');}
+use(get());
+addEventListener('storage',function(e){if(e.key===K){use(get());var s=document.getElementById('jh-theme');if(s)s.value=get();}});
+document.addEventListener('DOMContentLoaded',function(){var n=document.querySelector('header nav');if(!n)return;
+var l=document.createElement('label');l.className='theme';
+l.title='Auto matches your computer\\'s light or dark setting. Your choice is remembered in this browser.';
+l.innerHTML='Theme <select id="jh-theme"><option value="">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>';
+var s=l.querySelector('select');s.value=get();
+s.onchange=function(){var v=s.value;use(v);try{if(v)localStorage.setItem(K,v);else localStorage.removeItem(K);}catch(e){}};
+n.appendChild(l);});})();</script>"""
+
+CSS = THEME_CSS + """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
 .wrap{max-width:980px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:18px 0 6px}.mute{color:var(--mute)}
 header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header a{color:var(--ink)}
@@ -58,10 +95,12 @@ pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;ove
 a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-weight:600}.scroll{overflow-x:auto}
 table.heat{border-collapse:collapse;font-size:13px;min-width:100%}table.heat th,table.heat td{border:1px solid var(--line);padding:6px 8px;text-align:center}
 table.heat th{font-weight:600;background:var(--card)}table.heat th.role{text-align:left;white-space:nowrap}table.heat th.sk{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;vertical-align:bottom;padding:8px 4px}
-table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:22px;background:var(--acc);border-radius:5px;min-width:2px}.bar.rej{background:#c2453b}
+table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:22px;background:var(--acc);border-radius:5px;min-width:2px}.bar.rej{background:var(--rej)}
 h3.sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 -4px}
 .filters{display:flex;gap:6px 28px;flex-wrap:wrap}.filters nav{margin:8px 0 4px}
 .frow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;margin:6px 0}
+nav label.theme{display:inline-flex;gap:6px;align-items:center;margin:0 0 0 4px;font-size:13px;color:var(--mute)}
+nav label.theme select{width:auto;padding:3px 8px;font-size:13px;border-radius:999px;background:var(--card)}
 """
 
 
@@ -88,7 +127,7 @@ window.addEventListener('load',function(){setTimeout(tick,4000);});})();</script
 
 
 def shell(title, body, refresh=False, search=True, page=None):
-    meta = AUTO_REFRESH_JS if refresh else ""
+    meta = THEME_JS + (AUTO_REFRESH_JS if refresh else "")
     p = config.load_profile() if search else None
     show_tips = True if p is None else p.get("show_tips", True) is not False
     page = page or guide.PAGE_FOR_TITLE.get(title, "job")
