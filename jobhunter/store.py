@@ -6,10 +6,16 @@ import re
 import sqlite3
 
 from . import config
-from .matching import best_resume, gap_analysis, resume_low, score_job
+from .matching import gap_analysis, pick_resume, resume_low, score_job
 from .resume import extract_text
 
-STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "ghosted", "skipped"]
+STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "declined", "ghosted", "skipped"]
+# Tab names that differ from the status word. "declined" = you turned the job down (withdrew or said no to an offer).
+STATUS_LABELS = {"declined": "Turned down"}
+
+
+def status_label(s):
+    return STATUS_LABELS.get(s, (s or "").title())
 # Columns added after the first release; db() adds them to older databases.
 LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT",
                  "interview_stage": "TEXT", "next_interview": "TEXT", "interview_notes": "TEXT"}
@@ -122,7 +128,7 @@ def set_status(con, job_id, status, now=None):
                     (now, now, INTERVIEW_STAGES[1], job_id))
     elif status == "offer":
         con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), closed_at=? WHERE id=?", (now, now, job_id))
-    elif status in ("rejected", "ghosted"):
+    elif status in ("rejected", "declined", "ghosted"):
         con.execute("UPDATE jobs SET closed_at=? WHERE id=?", (now, job_id))
     elif status in ("new", "saved"):
         con.execute("UPDATE jobs SET applied_at=NULL, interview_at=NULL, followed_up_at=NULL, closed_at=NULL, "
@@ -164,7 +170,7 @@ def analyze(j, profile, resumes, rlow):
     if not res:
         return None
     score, reasons = res
-    ridx = best_resume(j.get("description"), resumes)
+    ridx = pick_resume(j.get("title"), j.get("description"), profile, resumes)
     r_low = resume_low(profile, [resumes[ridx][1]]) if resumes else rlow
     g = gap_analysis(j.get("description"), r_low, profile.get("skills") or [],
                      int(profile.get("years_experience") or 0))
@@ -240,7 +246,7 @@ def add_manual(profile, url, title, company, location="", description="", salary
             location or "", url, apply_url or url, description, None, salary, hint)
     resumes = resume_texts(profile)
     rlow = resume_low(profile, [t for _, t in resumes])
-    ridx = best_resume(description, resumes)
+    ridx = pick_resume(title, description, profile, resumes)
     g = gap_analysis(description, rlow, profile.get("skills") or [], int(profile.get("years_experience") or 0))
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     con = db()
