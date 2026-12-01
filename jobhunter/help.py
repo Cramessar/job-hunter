@@ -12,7 +12,7 @@ TIPS = {
     # top navigation
     "Jobs": "Your matched jobs, sorted by how well they fit.",
     "Progress": "How your applications are going, and which ones need a follow-up.",
-    "Skills": "The skills job listings ask for that aren't on your resume yet.",
+    "Skills": "Two pages: the skills heat map, and your skills checklist.",
     "Answers": "Your saved answers to the extra questions application forms ask.",
     "My profile": "Your resume, the jobs you're looking for, and the details used to fill in applications.",
     "Search for new jobs": "Checks the job boards for new listings that fit your profile. Takes 1 to 3 minutes; "
@@ -82,7 +82,7 @@ TOURS = {
          "This short tour shows what each part of the page does. It takes about a minute. "
          "You can leave at any time, and replay it later with \"Take the tour\" at the top."),
         ('[data-tour="nav"]', "Pages",
-         "Jobs is your list of matches. Progress tracks your applications, Skills shows what to learn next, "
+         "Jobs is your list of matches. Progress tracks your applications, Skills opens a menu with the skills heat map (what to learn next) and your skills checklist, "
          "Answers keeps your answers to form questions, and My profile holds your resume and preferences."),
         ('[data-tour="search"]', "Search for new jobs",
          "Click this once a day. It checks the job boards for new listings that fit your profile. "
@@ -146,7 +146,7 @@ TOURS = {
          "Count every job, only good matches, or only recent ones."),
     ],
     "pick": [
-        (None, "Your skills",
+        (None, "My skills checklist",
          "Tick the skills you have. They decide part of each job's Match score and count toward Fit."),
         ('[data-tour="pick-resume"]', "Step 1: from your resume",
          "The resume reader found these. Untick anything it got wrong."),
@@ -241,7 +241,7 @@ window.JHTour=function(){show(0);};
 if(auto)window.addEventListener('load',function(){setTimeout(function(){show(0);},300);});
 })();</script>"""
 
-PAGE_FOR_TITLE = {"Job Hunter": "jobs", "My profile": "settings", "Skills": "skills", "Progress": "progress",
+PAGE_FOR_TITLE = {"Job Hunter": "jobs", "My profile": "settings", "Skills heat map": "skills", "Progress": "progress",
                   "Answers": "answers"}
 
 _TAG = re.compile(r'<(button|a)\b([^>]*)>([^<]{1,60})</\1>')

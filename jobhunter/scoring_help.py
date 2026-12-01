@@ -55,7 +55,7 @@ Common other wordings count too ("Office 365" for "Microsoft 365", "troubleshoot
 than you have, or says a degree is required. A listing that names no skills gets 50.</p>
 <table class="pts"><tr><th>Fit</th><th>Label</th></tr><tr><td>75 and up</td><td>Strong</td></tr>
 <tr><td>55 to 74</td><td>Good</td></tr><tr><td>35 to 54</td><td>Fair</td></tr><tr><td>under 35</td><td>Stretch</td></tr></table>
-<p class="mute">The skills it couldn't find are shown as <b>Missing</b> on each job, and the <a href="/skills">Skills</a>
+<p class="mute">The skills it couldn't find are shown as <b>Missing</b> on each job, and the <a href="/skills">Skills heat map</a>
 page adds them up across all your matches.</p></div>
 
 <div class="card"><h2 style="margin-top:0">Which resume is used</h2>

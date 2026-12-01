@@ -78,6 +78,14 @@ n.appendChild(l);});})();</script>"""
 CSS = THEME_CSS + payrange.PAY_RANGE_CSS + """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
 .wrap{max-width:980px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:18px 0 6px}.mute{color:var(--mute)}
+details.navmenu{position:relative}details.navmenu summary{list-style:none;cursor:pointer;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-size:14px}
+details.navmenu summary::-webkit-details-marker{display:none}details.navmenu summary::after{content:" \\25BE";color:var(--mute)}
+details.navmenu[open] summary{border-color:var(--acc)}details.navmenu summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+details.navmenu .menu{position:absolute;z-index:50;top:calc(100% + 6px);left:0;width:min(280px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px}
+details.navmenu .menu a{display:block;border:0;border-radius:7px;padding:8px 10px;background:none;text-decoration:none;color:var(--ink)}
+details.navmenu .menu a:hover,details.navmenu .menu a:focus-visible{background:var(--acc2);outline:none}
+details.navmenu .menu small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+@media (max-width:640px){header{position:relative}details.navmenu{position:static}details.navmenu .menu{left:0;right:0;width:auto}}
 header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header a{color:var(--ink)}
 nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}nav a{padding:5px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--card);font-size:14px}
 nav a.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}nav .lab{align-self:center;color:var(--mute);font-size:14px}
@@ -128,6 +136,20 @@ if(typing||filled){setTimeout(tick,4000);return;}done=true;location.reload();}
 window.addEventListener('load',function(){setTimeout(tick,4000);});})();</script>"""
 
 
+# The "Skills" entry in the top menu opens a small menu with the two skills pages. It's a <details> element,
+# so it works with the keyboard (Enter or Space) and without JavaScript; the script only closes it when you
+# click elsewhere or press Escape.
+SKILLS_MENU = ('<details class="navmenu" data-tour="skills-menu"><summary>Skills</summary><div class="menu">'
+               '<a href="/skills"><b>Skills heat map</b><small>What job listings ask for that you don\'t have yet</small></a>'
+               '<a href="/skills/pick"><b>My skills checklist</b><small>Tick the skills you have; they drive Match and Fit</small></a>'
+               '</div></details>')
+
+MENU_JS = """<script>(function(){var m=document.querySelectorAll('details.navmenu');
+document.addEventListener('click',function(e){m.forEach(function(d){if(d.open&&!d.contains(e.target))d.open=false;});});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')m.forEach(function(d){if(d.open){d.open=false;d.querySelector('summary').focus();}});});
+})();</script>"""
+
+
 def shell(title, body, refresh=False, search=True, page=None):
     meta = THEME_JS + (AUTO_REFRESH_JS if refresh else "")
     p = config.load_profile() if search else None
@@ -140,9 +162,9 @@ def shell(title, body, refresh=False, search=True, page=None):
            f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
-           f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
+           f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
            f'{guide.tips_bar(show_tips) if p else ""}'
-           f'{search_bar() if search else ""}{body}</div>{tour}</body></html>')
+           f'{search_bar() if search else ""}{body}</div>{tour}{MENU_JS}</body></html>')
     return guide.add_tips(out)
 
 
@@ -706,7 +728,7 @@ def skill_pick_body(p, flash="", next_url=""):
 
 
 def skill_pick_page(p, flash=""):
-    return shell("Your skills", skill_pick_body(p, flash), page="pick")
+    return shell("My skills checklist", skill_pick_body(p, flash), page="pick")
 
 
 SCOPES = {"active": ("Jobs you haven't skipped", "status != 'skipped'"),
@@ -738,7 +760,7 @@ def skills_page(p, scope="active", days=0):
              "skill to see those jobs. If you already have a skill, tick it in <a href='/skills/pick'>your skills checklist</a>; "
              "if not, the top of this chart is what to learn next.</p>")
     if not rows or not hm["skills"]:
-        return shell("Skills", intro + filt + '<p class="mute">No missing skills to show yet. Find some jobs first.</p>')
+        return shell("Skills heat map", intro + filt + '<p class="mute">No missing skills to show yet. Find some jobs first.</p>')
     head = ('<tr><th class="role">Role (jobs)</th>'
             + "".join(f'<th class="sk"><a href="/?s=new&miss={urllib.parse.quote(sname)}">{esc(sk.display(sname))}</a>'
                       f' ({n})</th>' for sname, n in hm["skills"]) + "</tr>")
@@ -757,7 +779,7 @@ def skills_page(p, scope="active", days=0):
         body_rows.append(f'<tr><th class="role">{esc(role)} ({n})</th>{"".join(tds)}</tr>')
     table = f'<div class="card scroll" data-tour="heat"><table class="heat">{head}{"".join(body_rows)}</table></div>'
     top = ", ".join(f"{sk.display(sname)} ({n} jobs)" for sname, n in hm["skills"][:3])
-    return shell("Skills", f"{intro}{filt}<p><b>Missing most often:</b> {esc(top)}</p>{table}"
+    return shell("Skills heat map", f"{intro}{filt}<p><b>Missing most often:</b> {esc(top)}</p>{table}"
                  f"<p class='mute'>Based on {len(rows)} jobs. Roles come from the job titles in your profile; "
                  "jobs that don't fit one are under Other.</p>")
 
@@ -1316,7 +1338,7 @@ class Handler(BaseHTTPRequestHandler):
         if first:
             msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job "
                    "titles. Check everything below, choose Remote / Hybrid / On-site and your area, then save. "
-                   "Then open the skills checklist (link in the Your skills box) to tick any skills the reader missed.")
+                   "Then open Skills > My skills checklist in the top menu to tick any skills the reader missed.")
             return self._redirect("/settings", msg)
         dropped = rescore(p)
         msg = (f"Updated {slot['label']} to {os.path.basename(rel)}. Your previous file ({os.path.basename(old)}) "

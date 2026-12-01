@@ -15,8 +15,8 @@ It runs on your own computer. Your resume and everything else it learns about yo
 4. **Writes a cover letter** for each match, using only experience that's on your resume. With an Anthropic API key, Claude writes it. Without one, a template fills in your own achievements.
 5. **Pre-fills the application** on the company's site: name, email, phone, links, location, resume file, cover letter, the work-authorization answers you set, and your saved answers to custom questions. It works best on Greenhouse, Lever and Ashby forms, which many companies use. It never clicks Submit.
 6. **Remembers your answers to custom questions.** The **Answers** page lists the questions application forms ask most often ("Why do you want to work at ...?", "Are you willing to relocate?", "Years of ... experience?"), with a box to answer each. Answers you type into a pre-filled form are saved there too when you close the window. Similar questions share one answer, and `{company}` and `{title}` in an answer are replaced for each job. An answer that names a specific company is held for you to check before it's used on another company's form.
-7. **Shows which skills to learn next.** The **Skills** page is a heat map of the skills listings ask for that aren't on your resume, by the kind of role you're looking for. Click a skill to see the jobs that want it.
-8. **Lets you pick your skills from a checklist.** The **Your skills** page (linked from My profile, the Skills page and every job) shows the skills found on your resume, the skills your matches keep asking for, and about 350 common skills grouped by field (IT, healthcare, finance, sales, trades and more). Tick what you have, type in anything that's missing, and save. See [Choosing your skills](#choosing-your-skills).
+7. **Shows which skills to learn next.** The **Skills heat map** (top menu, under **Skills**) is a heat map of the skills listings ask for that aren't on your resume, by the kind of role you're looking for. Click a skill to see the jobs that want it.
+8. **Lets you pick your skills from a checklist.** The **My skills checklist** page (in the top menu under **Skills**, and linked from My profile and every job) shows the skills found on your resume, the skills your matches keep asking for, and about 350 common skills grouped by field (IT, healthcare, finance, sales, trades and more). Tick what you have, type in anything that's missing, and save. See [Choosing your skills](#choosing-your-skills).
 9. **Tracks your applications.** After you apply, mark jobs as interview, offer or rejected. For interviews, the job page has an **Interviews** card for the round you're on (Phone screen through Final round), the date of your next interview and notes; **Next round** moves a job along after each interview (it keeps counting past Interview 3), **Back a round** undoes it, and you can type any round (for example Interview 4 or Panel) on the job page or in the **Set round** box on your lists. The round and date show on your lists. Each job page also has a **What you've learned about [Company]** section for notes on the company (research, people you met, what each round covered). Notes are saved with their date and round, belong to the company rather than one job, so they carry across rounds and across jobs at the same company, and the Applied and Interview cards link to them with **Company notes (N)**. The **Progress** page shows how many applications got replies, interviews, offers and rejections, lists follow-ups that are due a week after you apply, lists the jobs you're interviewing for (soonest interview first), keeps a list of applications still waiting to hear back (with **Mark rejected**), a Rejected list (with **Undo**), and a Turned down list for jobs you withdrew from or said no to (click **I turned it down** on the job), and moves jobs with no news after 30 days to Ghosted.
 
 ## How scoring works
@@ -40,7 +40,7 @@ Every job gets two scores from 0 to 100. They answer different questions, so the
 
 ## Choosing your skills
 
-Your skills list drives both scores, so it's worth two minutes to get right. Open **Your skills** (from My profile, the Skills page, or any job page):
+Your skills list drives both scores, so it's worth two minutes to get right. Open **Skills > My skills checklist** in the top menu (it's also linked from My profile and every job page):
 
 1. **Found on your resume**: what the resume reader picked up, already ticked. Untick anything wrong.
 2. **Do you have any of these?**: the skills your job matches ask for most that aren't in your profile, with how many jobs ask. Tick the ones you have; the rest are what to learn next.
@@ -170,7 +170,7 @@ Some job tools rewrite your resume for every listing. Job Hunter doesn't, on pur
 
 - Doing it well takes an AI model. Without one, a program can only reorder bullets or stuff in the listing's keywords, which reads as robotic to recruiters and can trip keyword-stuffing checks.
 - Even with an AI model, rewrites can overstate or invent experience, and you'd have to check every copy line by line.
-- You know which of your experience matters most for a role. A few minutes tailoring your own resume, using the **Missing** skills on each job page and the **Skills** page as a guide, works better.
+- You know which of your experience matters most for a role. A few minutes tailoring your own resume, using the **Missing** skills on each job page and the **Skills heat map** as a guide, works better.
 
 What it does instead: you can upload more than one version of your resume (for example a technical one and a general one), and for each job the app picks the version that covers the most of the skills the listing asks for.
 
