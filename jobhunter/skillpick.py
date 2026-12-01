@@ -86,16 +86,19 @@ def chosen(form_values, extra_text, previous):
     return list(dict.fromkeys(keep + picked))
 
 
-def page_body(secs, flash_html=""):
+def page_body(secs, flash_html="", next_url=""):
+    """The checklist form. With next_url (the setup walkthrough), saving goes on to that page."""
     total = sum(1 for _, _, items in secs for _, on, _ in items if on)
+    save = "Save skills and continue" if next_url else "Save skills"
+    nxt = f'<input type="hidden" name="next" value="{esc(next_url)}">' if next_url else ""
     parts = [f"""<h2>Your skills</h2>{flash_html}<p class="mute">Tick every skill you have and could talk about in an interview. Job Hunter uses
 this list for both scores: a ticked skill adds to a job's <b>Match</b> when the listing mentions it, and counts as
 yours for <b>Fit</b> even if your resume doesn't say it yet (so add it to your resume too).
 <a href="/how">How scoring works</a></p>
 <form method="post" action="/skills/pick" id="pick">
-<input type="hidden" name="picker" value="1">
+<input type="hidden" name="picker" value="1">{nxt}
 <div class="pickbar" data-tour="pick-find"><input type="text" id="pickfind" placeholder="Find a skill, e.g. Excel" aria-label="Find a skill">
-<span class="mute"><b id="pickn">{total}</b> ticked</span><button class="p">Save skills</button></div>"""]
+<span class="mute"><b id="pickn">{total}</b> ticked</span><button class="p">{save}</button></div>"""]
     for key, heading, items in secs:
         if not items and key not in ("own",):
             continue
@@ -128,7 +131,7 @@ yours for <b>Fit</b> even if your resume doesn't say it yet (so add it to your r
             parts.append(f'<details class="card pickfield"{" open" if n_on else ""}><summary><b>{esc(heading)}</b> '
                          f'<span class="mute">({n_on} ticked of {len(items)})</span></summary>'
                          f'<div class="chips">{boxes}</div></details>')
-    parts.append('<div class="btns"><button class="p">Save skills</button></div></form>' + PICK_JS)
+    parts.append(f'<div class="btns"><button class="p">{save}</button></div></form>' + PICK_JS)
     return "".join(parts)
 
 

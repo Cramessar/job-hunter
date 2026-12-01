@@ -20,6 +20,7 @@ from . import insights
 from . import scoring_help
 from . import skillpick
 from . import skills as sk
+from . import wizard
 from . import sources
 from .letters import draft_letters
 from .resume import US_STATES, extract_text, parse_resume
@@ -137,7 +138,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
            f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -177,11 +178,39 @@ UPLOAD_FORM = """<div class="card"><h2 style="margin-top:0">{heading}</h2>
 
 
 def setup_page(flash=""):
-    body = (f"{flash_html(flash)}<p>Job Hunter reads your resume, works out which jobs fit you, searches job "
-            "boards and company career sites for them, writes a cover letter for each, and fills in the "
-            "application for you to check and submit.</p>"
-            + UPLOAD_FORM.format(heading="Step 1: upload your resume", extra=""))
-    return shell("Set up Job Hunter", body, search=False)
+    """The first page a new user sees: step 1 of the setup walkthrough."""
+    return welcome_page(None, 1, flash)
+
+
+def resume_title_suggestions(p):
+    """Job titles found on your resumes, as plain titles ("Senior IT Support Specialist" -> "IT Support Specialist")."""
+    from .resume import core_title
+    from .store import resume_texts
+    out = []
+    for _, text in resume_texts(p):
+        if text:
+            parsed = parse_resume(text)
+            out += parsed["target_titles"] + [core_title(t) for t in parsed["titles_found"]]
+    return [t for t in dict.fromkeys(out) if t][:12]
+
+
+def welcome_page(p, step, flash=""):
+    """One step of the setup walkthrough (see wizard.py)."""
+    step = max(1, min(wizard.LAST, step))
+    first_run = p is None or p.get("setup") == "started"
+    reached = int((p or {}).get("setup_step") or 1) if first_run else wizard.LAST
+    if step == 1:
+        body = wizard.resumes_step(p)
+    elif step == 2:
+        body = wizard.jobs_step(p, resume_title_suggestions(p))
+    elif step == 3:
+        body = wizard.match_step(p)
+    elif step == 4:
+        body = skill_pick_body(p, next_url="/welcome?step=5")
+    else:
+        body = wizard.finish_step(p)
+    return shell("Set up Job Hunter", wizard.frame(step, reached, body, flash_html(flash), next_link=step != 5,
+                                                   first_run=first_run), search=False)
 
 
 def _file_date(rel):
@@ -225,10 +254,11 @@ def gov_state_select(cur):
 
 def settings_page(p, flash=""):
     s = p["search"]
+    used_for = lambda r: (f' <span class="mute">· used for {esc(", ".join(r["titles"]))}</span>' if r.get("titles") else "")
     k = p.get("api_keys") or {}
     wp = set(s.get("workplace") or [])
     resumes = "".join(
-        f'<li style="margin-bottom:10px">{esc(r.get("label") or "")} <span class="mute">({esc(os.path.basename(r["file"]))}'
+        f'<li style="margin-bottom:10px"><b>{esc(r.get("label") or "")}</b>{used_for(r)} <span class="mute">({esc(os.path.basename(r["file"]))}'
         f'{", updated " + _file_date(r["file"]) if _file_date(r["file"]) else ""})</span> '
         f'{post_btn("/resume/remove", {"file": r["file"]}, "Remove")}'
         f'<form method="post" action="/upload" enctype="multipart/form-data" class="btns" style="margin-top:6px;align-items:center">'
@@ -242,7 +272,12 @@ def settings_page(p, flash=""):
     body = f"""{flash_html(flash)}
 <p class="mute">This is what Job Hunter found on your resume. Fix anything that's wrong, then save.
 Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skills</b> decide the Match and Fit scores.</p>
+<div class="card"><b>Setup walkthrough</b> <span class="mute">Upload and name resumes, choose the jobs you want, pick
+which resume goes with which job, and tick your skills, one step at a time.</span>
+<div class="btns"><a class="b" href="/welcome">Run setup again</a></div></div>
 <div class="card" id="resumes" data-tour="resumes"><h2 style="margin-top:0">Resumes</h2><ul>{resumes or '<li class="mute">None yet</li>'}</ul>
+<p class="mute" style="margin:0 0 8px"><a href="/welcome?step=1">Rename your resumes</a> ·
+<a href="/welcome?step=3">Choose which resume goes with which job</a></p>
 <details><summary>Add another resume</summary>{UPLOAD_FORM.format(heading="Upload another version", extra="For each job, the app uses the resume that covers the most of the skills it asks for.")}</details></div>
 <form method="post" action="/settings">
 <div class="card" data-tour="looking-for"><h2 style="margin-top:0">What to look for</h2>
@@ -656,8 +691,7 @@ def job_page(p, job_id, flash=""):
 
 # --------------------------------------------------------------------------- skills / progress / answers
 
-def skill_pick_page(p, flash=""):
-    from .resume import parse_resume
+def skill_pick_body(p, flash="", next_url=""):
     from .store import resume_texts
     texts = [t for _, t in resume_texts(p)]
     found = []
@@ -665,7 +699,11 @@ def skill_pick_page(p, flash=""):
         found += parse_resume(t)["skills"]
     rows = db().execute("SELECT missing FROM jobs WHERE status != 'skipped'").fetchall()
     secs = skillpick.sections(p.get("skills") or [], found, " ".join(texts).lower(), skillpick.asked_counts(rows))
-    return shell("Your skills", skillpick.page_body(secs, flash_html(flash)), page="pick")
+    return skillpick.page_body(secs, flash_html(flash), next_url)
+
+
+def skill_pick_page(p, flash=""):
+    return shell("Your skills", skill_pick_body(p, flash), page="pick")
 
 
 SCOPES = {"active": ("Jobs you haven't skipped", "status != 'skipped'"),
@@ -915,8 +953,19 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         g = lambda k, d="": q.get(k, [d])[0]
         p = config.load_profile()
-        if u.path == "/setup" or (p is None and u.path in ("/", "/settings", "/how", "/skills/pick")):
-            return self._send(setup_page(g("m")))
+        if u.path in ("/welcome", "/setup") or p is None:
+            if p is None and u.path not in ("/", "/welcome", "/setup", "/settings", "/how", "/skills", "/skills/pick",
+                                            "/progress", "/answers", "/job"):
+                return self._send("Not found", 404)
+            try:
+                step = int(g("step", "1") or 1)
+            except ValueError:
+                step = 1
+            if p is None and step > 1:
+                return self._redirect("/welcome?step=1", "Upload a resume first.")
+            return self._send(welcome_page(p, step, g("m")))
+        if u.path == "/" and p.get("setup") == "started" and not g("m"):
+            return self._redirect(f"/welcome?step={int(p.get('setup_step') or 1)}")
         if u.path == "/settings":
             return self._send(settings_page(p, g("m")))
         if u.path == "/job":
@@ -965,9 +1014,11 @@ class Handler(BaseHTTPRequestHandler):
         g = lambda k: (form.get(k) or [""])[0]
         p = config.load_profile()
         if self.path == "/upload":
-            return self._upload(p, files.get("resume"), g("label"), g("replace"))
+            return self._upload(p, files.get("resume"), g("label"), g("replace"), g("next"))
         if p is None:
-            return self._redirect("/setup")
+            return self._redirect("/welcome")
+        if self.path.startswith("/welcome/"):
+            return self._welcome_post(p, form)
         if self.path == "/settings":
             p = save_settings_form(p, form)
             config.save_profile(p)
@@ -1122,9 +1173,48 @@ class Handler(BaseHTTPRequestHandler):
             msg = "Cover letter rewritten."
         self._redirect(back, msg)
 
+    def _welcome_post(self, p, form):
+        """Save one step of the setup walkthrough and go on to the next."""
+        action = self.path[len("/welcome/"):]
+        if action == "skip" or action == "finish":
+            was_new = p.get("setup") == "started"
+            p["setup"] = "done"
+            config.save_profile(p)
+            if action == "skip":
+                return self._redirect("/", "Setup skipped. You can run it any time from My profile (Run setup again)."
+                                      if was_new else "Left the setup walkthrough.")
+            if (form.get("then") or [""])[0] == "search":
+                _start_search()
+                return self._redirect("/", "All set. Your first search has started; matches appear under New when it "
+                                           "finishes.")
+            return self._redirect("/settings", "All set. Check your contact details here; they fill in applications.")
+        if action == "labels":
+            wizard.save_labels(p, form)
+            nxt, msg = 2, "Saved the names."
+        elif action == "jobs":
+            problem = wizard.save_jobs(p, form)
+            if problem:
+                return self._redirect("/welcome?step=2", problem)
+            nxt, msg = 3, f"Saved {len(p['target_titles'])} job titles."
+        elif action == "match":
+            wizard.save_match(p, form)
+            nxt, msg = 4, "Saved which resume goes with which job."
+        else:
+            return self._send("Not found", 404)
+        if p.get("setup") == "started":
+            p["setup_step"] = max(int(p.get("setup_step") or 1), nxt)
+        config.save_profile(p)
+        if action in ("jobs", "match"):
+            dropped = rescore(p)
+            if dropped:
+                msg += f" Removed {dropped} waiting jobs that no longer fit."
+        return self._redirect(f"/welcome?step={nxt}", msg)
+
     def _save_skill_pick(self, p, form):
+        nxt = (form.get("next") or [""])[0]
+        nxt = nxt if nxt.startswith("/welcome?step=") else ""
         if not (form.get("picker") or [""])[0]:
-            return self._redirect("/skills/pick", "Nothing saved. Please try again.")
+            return self._redirect(nxt or "/skills/pick", "Nothing saved. Please try again.")
         before = [sk.norm(x) for x in p.get("skills") or []]
         p["skills"] = skillpick.chosen(form.get("skill", []), (form.get("extra") or [""])[0], before)
         config.save_profile(p)
@@ -1138,6 +1228,11 @@ class Handler(BaseHTTPRequestHandler):
             msg += " Removed: " + ", ".join(sk.display(x) for x in removed[:12]) + ("…" if len(removed) > 12 else "") + "."
         msg += " Jobs waiting for review were scored again" + (
             f", and {dropped} that no longer fit were removed." if dropped else ".")
+        if nxt:
+            if p.get("setup") == "started":
+                p["setup_step"] = max(int(p.get("setup_step") or 1), int(nxt.rsplit("=", 1)[1] or 1))
+                config.save_profile(p)
+            return self._redirect(nxt, msg)
         return self._redirect("/skills/pick", msg)
 
     def _add_job(self, p, g):
@@ -1164,8 +1259,10 @@ class Handler(BaseHTTPRequestHandler):
         draft_letters(p, job_id=jid)
         return self._redirect(f"/job?id={urllib.parse.quote(jid)}", f"Added {title} at {company}.")
 
-    def _upload(self, p, upload, label, replace=""):
-        back = "/setup" if p is None else "/settings"
+    def _upload(self, p, upload, label, replace="", next_url=""):
+        wiz = next_url if next_url.startswith("/welcome?step=") else ""
+        back = wiz or ("/welcome" if p is None else "/settings")
+        label = re.sub(r"\s+", " ", label or "").strip()[:60]
         if not upload or not upload[1]:
             return self._redirect(back, "Choose a resume file first.")
         name, data = upload
@@ -1190,7 +1287,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "If it's a scanned PDF, upload a .docx instead.")
         parsed = parse_resume(text)
         first = p is None
-        p = p or config._merge(config.DEFAULT_PROFILE, {})
+        # A new profile made from the walkthrough brings you back to it until you finish or skip it.
+        p = p or config._merge(config.DEFAULT_PROFILE, {"setup": "started", "setup_step": 1} if wiz else {})
         p = apply_parsed(p, parsed, overwrite_empty_only=not first)
         resumes = p.get("resumes") or []
         slot = next((r for r in resumes if replace and r["file"] == replace), None)
@@ -1203,6 +1301,13 @@ class Handler(BaseHTTPRequestHandler):
             resumes.append({"label": label or os.path.splitext(safe)[0].replace("_", " "), "file": rel})
         p["resumes"] = resumes
         config.save_profile(p)
+        if wiz:
+            name = slot["label"] if slot else resumes[-1]["label"]
+            if not first:
+                rescore(p)
+            return self._redirect(wiz, f"Read {name}: found {len(parsed['skills'])} skills and "
+                                       f"{len(parsed['titles_found'])} job titles. Check its name below, add another "
+                                       "resume if you have one, then continue.")
         if first:
             msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job "
                    "titles. Check everything below, choose Remote / Hybrid / On-site and your area, then save. "

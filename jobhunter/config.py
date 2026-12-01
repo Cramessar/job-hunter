@@ -43,12 +43,15 @@ DEFAULT_PROFILE = {
     "needs_sponsorship": "",      # "yes" / "no" / ""
     "notice_period": "",
     "timezone": "",
-    "resumes": [],                # [{"label": "...", "file": "resumes/x.docx"}]
+    "resumes": [],                # [{"label": "Nursing", "file": "resumes/x.docx", "titles": ["Registered Nurse"]}]
+                                  # "titles": the job titles this resume is used for (optional)
     "target_titles": [],          # plain job titles, e.g. "IT Support Specialist"
     "skills": [],                 # skills found on (or added to) your resume
     "achievements": [],           # resume lines with numbers, used by template cover letters
     "show_tips": True,            # hover tips and page tours (the "Show tips" box at the top of the app)
     "tour_seen": [],              # pages whose tour you've finished or skipped
+    "setup": "done",              # "started" while a new user is going through the setup walkthrough
+    "setup_step": 1,              # the walkthrough step to come back to if you leave part way
     "search": {
         "keywords": [],           # what to search job boards for (built from your titles)
         "workplace": ["remote", "hybrid", "onsite"],
