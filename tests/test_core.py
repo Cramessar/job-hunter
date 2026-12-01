@@ -304,6 +304,66 @@ class AppFlowTests(unittest.TestCase):
         self.assertIn("Removed 1 jobs", page)
         self.assertEqual(config.load_profile()["search"]["workplace"], ["remote"])
 
+        # Interview stages: mark interview, save a date, move to the next round.
+        jid = row["id"]
+        enc = lambda d: urllib.parse.urlencode(d).encode()
+        form_ct = "application/x-www-form-urlencoded"
+        self.post("/action", enc({"id": jid, "do": "interview", "back": "/"}), form_ct)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["status"], r["interview_stage"]), ("interview", "Interview 1"))
+        back = "/job?id=" + urllib.parse.quote(jid)
+        page = self.post("/stage", enc({"id": jid, "back": back, "full": "1", "stage": "Interview 2", "next": "2026-12-01",
+                                         "notes": "Met the IT manager"}), form_ct)
+        self.assertIn("Interview details saved", page)
+        self.assertIn("Interview 2 · next Tue, Dec 1", page)
+        self.assertIn("Met the IT manager", page)
+        self.assertIn("Enter the date", self.post("/stage", enc({"id": jid, "back": back, "stage": "Interview 2",
+                                                                  "next": "next week"}), form_ct))
+        page = self.post("/action", enc({"id": jid, "do": "nextround", "back": "/progress"}), form_ct)
+        self.assertIn("to Interview 3", page)
+        self.assertIn("Interviewing (1)", page)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["interview_stage"], r["next_interview"]), ("Interview 3", None))
+        self.assertIn("Interview 3", self.get("/?s=interview"))
+        self.assertEqual(store.next_stage("Final round"), "Final round")
+        self.assertEqual(store.next_stage("Interview 3"), "Interview 4")
+
+        # Adjusting rounds by hand: back a round, type any round, keep counting past 3.
+        self.assertIn("back to Interview 2",
+                      self.post("/action", enc({"id": jid, "do": "prevround", "back": "/progress"}), form_ct))
+        self.post("/stage", enc({"id": jid, "back": "/?s=interview", "stage": "  Interview   4 "}), form_ct)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["interview_stage"], r["interview_notes"]), ("Interview 4", "Met the IT manager"))
+        self.post("/action", enc({"id": jid, "do": "nextround", "back": "/"}), form_ct)
+        self.assertIn("Interview 5", self.get("/?s=interview"))
+        self.post("/stage", enc({"id": jid, "back": back, "full": "1", "stage": "Panel", "next": "", "notes": ""}),
+                  form_ct)
+        r = store.db().execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual((r["interview_stage"], r["interview_notes"]), ("Panel", None))
+        self.assertEqual(store.next_stage("Panel"), "Final round")
+        self.assertEqual(store.prev_stage("Final round"), "Interview 3")
+        self.assertEqual(store.prev_stage("Interview 1"), "Phone screen")
+        self.assertEqual(store.next_stage("Phone screen"), "Interview 1")
+
+        # Company notes: saved with the round, shared by jobs at the same company, deletable.
+        page = self.post("/cnote/add", enc({"id": jid, "back": back + "#company-notes", "stage": "Panel",
+                                            "note": "Uses Okta & Jamf; ask about the on-call rotation"}), form_ct)
+        self.assertIn("Note saved", page)
+        self.assertIn("Uses Okta &amp; Jamf", page)
+        self.assertIn("Company notes (1)", self.get("/?s=interview"))
+        self.assertIn("Type a note first", self.post("/cnote/add", enc({"id": jid, "back": back, "note": " "}),
+                                                     form_ct))
+        con = store.db()
+        con.execute("INSERT INTO jobs (id, source, title, company, location, url, apply_url, status) VALUES "
+                    "('other', 'manual', 'Desktop Support', 'acme, Inc.', 'Remote', 'https://example.com/2', "
+                    "'https://example.com/2', 'applied')")
+        con.commit()
+        self.assertEqual(store.company_key("Acme"), store.company_key("acme, Inc."))
+        self.assertIn("ask about the on-call rotation", self.get("/job?id=other"))
+        nid = store.company_notes(con, "Acme")[0]["id"]
+        self.post("/cnote/delete", enc({"id": jid, "back": back, "nid": nid}), form_ct)
+        self.assertEqual(store.company_notes(con, "Acme"), [])
+
         # USAJOBS: off by default, set up on its own page, and saving My profile keeps the key.
         self.assertFalse(config.load_profile()["api_keys"]["usajobs_enabled"])
         self.assertIn("Request a key", self.get("/usajobs"))
