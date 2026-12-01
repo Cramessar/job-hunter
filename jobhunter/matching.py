@@ -54,6 +54,11 @@ def resume_low(profile, resume_texts):
     return (" ".join(resume_texts) + " " + " ".join(profile.get("skills") or [])).lower()
 
 
+def _in_chosen_state(j, profile):
+    from .government import in_chosen_state    # imported here: government imports sources, which imports us
+    return in_chosen_state(j, profile)
+
+
 def score_job(j, profile, rlow):
     """Return (match 0-100, reasons) or None when the job doesn't fit your filters."""
     s = profile["search"]
@@ -76,10 +81,13 @@ def score_job(j, profile, rlow):
     else:
         city = (s.get("location") or profile.get("city") or "").split(",")[0]
         state = profile.get("state") or (s.get("location", "").split(",")[1].strip() if "," in s.get("location", "") else "")
-        if not is_local(j.get("location"), city, state):
+        if is_local(j.get("location"), city, state):
+            loc_pts = 5
+            reasons.append(f"{wp} near you")
+        elif _in_chosen_state(j, profile):
+            reasons.append(f"{wp} in {j.get('location')} (government jobs state)")
+        else:
             return None
-        loc_pts = 5
-        reasons.append(f"{wp} near you")
     # title
     targets = list(dict.fromkeys((profile.get("target_titles") or []) + (s.get("keywords") or [])))
     tpts, tmatch = title_score(title, targets)

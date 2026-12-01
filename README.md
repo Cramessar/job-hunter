@@ -28,7 +28,8 @@ Job Hunter only uses official public APIs and companies' own public job boards. 
 | The Muse | Jobs in your city, plus remote jobs | No |
 | Remotive, RemoteOK, Himalayas, Jobicy | Remote jobs | No |
 | [Adzuna](https://developer.adzuna.com/) | Jobs at local employers in any US city, within a distance you choose. The best source for on-site and hybrid work. | Free |
-| [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs | Free |
+| [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs open to the public: remote jobs nationwide, plus hybrid and on-site jobs within your distance. Telework-eligible jobs count as hybrid. If you pick a state under **Government jobs** in Settings, federal jobs anywhere in that state are searched too. You apply on USAJOBS, which signs you in with Login.gov. **Off until you set it up** with your own free key: see [Setting up USAJOBS](#setting-up-usajobs-federal-jobs). | Free, needs setup |
+| State and city government boards: StateJobsNY and NYC Jobs (New York), and the Workday career sites of Maine, Nebraska, North Carolina, Oklahoma and Oregon | Government jobs in the state you pick from the **Government jobs** menu in Settings. These show even outside your usual area. NYC Jobs leaves out postings open only to City employees or exam lists, and (unless you live in New York City) ones that require NYC residency. Most other states post on GovernmentJobs.com, whose terms forbid automated searching, so only federal jobs show for them. | No |
 
 To add a single job you found yourself, paste its link into **Add a job you found yourself** on the Jobs page. Job Hunter reads the title, company, location, pay and description from the posting (Greenhouse, Lever, Ashby and Workday links always work, and most other career sites do too).
 
@@ -72,6 +73,21 @@ Click **Search for new jobs** once a day to pick up new listings.
 ## Help inside the app
 
 The first time you open each page, a short tour points out what each part does. Hover over any button (or tab to it with the keyboard) for a one-line explanation. Untick **Show tips** at the top of any page to turn tips and tours off, tick it to bring them back, and click **Take the tour** to replay a page's tour at any time. The setting is saved in your profile, so each person using the app chooses for themselves.
+
+## Setting up USAJOBS (federal jobs)
+
+USAJOBS search is optional and **off until you set it up**, because it needs your own free API key. Each person requests their own key; don't share yours. It's saved only in your `my-data` folder, which `.gitignore` keeps out of Git, so it never ends up on GitHub.
+
+The same steps are in the app: **My profile → Optional: more job sources → Set up USAJOBS**.
+
+1. **Request a key** at [developer.usajobs.gov/apirequest](https://developer.usajobs.gov/apirequest/). Fill in your name and email and submit. It's free.
+2. **Check your email.** The key usually arrives within minutes (check spam).
+3. **Enter it** on the Set up USAJOBS page with **the same email you requested it with**. USAJOBS checks that the two match.
+4. **Tick Turn on USAJOBS search** and click **Save**.
+5. **Click Test my key.** Job Hunter runs one small search and tells you whether USAJOBS accepted the key.
+6. **Search for new jobs** from the Jobs page. Federal matches show "usajobs" next to the agency. You apply on USAJOBS itself, which signs you in with Login.gov.
+
+To stop searching USAJOBS, untick the box and save; your key stays saved for later. Pick a state under **Government jobs** in My profile to also get federal jobs located in that state.
 
 ## Claude-written cover letters (optional)
 
