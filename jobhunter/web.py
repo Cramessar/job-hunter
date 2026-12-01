@@ -94,7 +94,7 @@ def shell(title, body, refresh=False, search=True, page=None):
            f'<style>{CSS}{guide.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
-           f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings">My profile</a></nav></header>'
+           f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
            f'{guide.tips_bar(show_tips) if p else ""}'
            f'{search_bar() if search else ""}{body}</div>{tour}</body></html>')
     return guide.add_tips(out)
@@ -129,6 +129,13 @@ def setup_page(flash=""):
     return shell("Set up Job Hunter", body, search=False)
 
 
+def _file_date(rel):
+    try:
+        return dt.datetime.fromtimestamp(os.path.getmtime(config.path(rel))).strftime("%b %d, %Y").replace(" 0", " ")
+    except OSError:
+        return ""
+
+
 def _lines(v):
     return "\n".join(v or [])
 
@@ -138,8 +145,13 @@ def settings_page(p, flash=""):
     k = p.get("api_keys") or {}
     wp = set(s.get("workplace") or [])
     resumes = "".join(
-        f'<li>{esc(r.get("label") or "")} <span class="mute">({esc(os.path.basename(r["file"]))})</span> '
-        f'{post_btn("/resume/remove", {"file": r["file"]}, "Remove")}</li>' for r in p.get("resumes") or [])
+        f'<li style="margin-bottom:10px">{esc(r.get("label") or "")} <span class="mute">({esc(os.path.basename(r["file"]))}'
+        f'{", updated " + _file_date(r["file"]) if _file_date(r["file"]) else ""})</span> '
+        f'{post_btn("/resume/remove", {"file": r["file"]}, "Remove")}'
+        f'<form method="post" action="/upload" enctype="multipart/form-data" class="btns" style="margin-top:6px;align-items:center">'
+        f'<input type="hidden" name="replace" value="{esc(r["file"])}">'
+        f'<input type="file" name="resume" accept=".docx,.pdf,.txt,.md" required>'
+        f'<button>Upload new version</button></form></li>' for r in p.get("resumes") or [])
     yn = lambda name, v: (f'<select name="{name}"><option value="">Leave for me to answer</option>'
                           + "".join(f'<option value="{o}"{" selected" if v == o else ""}>{o.title()}</option>'
                                     for o in ("yes", "no")) + "</select>")
@@ -147,7 +159,7 @@ def settings_page(p, flash=""):
     body = f"""{flash_html(flash)}
 <p class="mute">This is what Job Hunter found on your resume. Fix anything that's wrong, then save.
 Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skills</b> decide the Match and Fit scores.</p>
-<div class="card" data-tour="resumes"><h2 style="margin-top:0">Resumes</h2><ul>{resumes or '<li class="mute">None yet</li>'}</ul>
+<div class="card" id="resumes" data-tour="resumes"><h2 style="margin-top:0">Resumes</h2><ul>{resumes or '<li class="mute">None yet</li>'}</ul>
 <details><summary>Add another resume</summary>{UPLOAD_FORM.format(heading="Upload another version", extra="For each job, the app uses the resume that covers the most of the skills it asks for.")}</details></div>
 <form method="post" action="/settings">
 <div class="card" data-tour="looking-for"><h2 style="margin-top:0">What to look for</h2>
@@ -609,7 +621,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _redirect(self, to, msg=""):
         if msg:
-            to += ("&" if "?" in to else "?") + "m=" + urllib.parse.quote(msg)
+            to, hash_, frag = to.partition("#")       # the message goes before any #section
+            to += ("&" if "?" in to else "?") + "m=" + urllib.parse.quote(msg) + hash_ + frag
         self.send_response(303)
         self.send_header("Location", to)
         self.end_headers()
@@ -663,7 +676,7 @@ class Handler(BaseHTTPRequestHandler):
         g = lambda k: (form.get(k) or [""])[0]
         p = config.load_profile()
         if self.path == "/upload":
-            return self._upload(p, files.get("resume"), g("label"))
+            return self._upload(p, files.get("resume"), g("label"), g("replace"))
         if p is None:
             return self._redirect("/setup")
         if self.path == "/settings":
@@ -772,34 +785,83 @@ class Handler(BaseHTTPRequestHandler):
         draft_letters(p, job_id=jid)
         return self._redirect(f"/job?id={urllib.parse.quote(jid)}", f"Added {title} at {company}.")
 
-    def _upload(self, p, upload, label):
+    def _upload(self, p, upload, label, replace=""):
+        back = "/setup" if p is None else "/settings"
         if not upload or not upload[1]:
-            return self._redirect("/setup", "Choose a resume file first.")
+            return self._redirect(back, "Choose a resume file first.")
         name, data = upload
         ext = os.path.splitext(name)[1].lower()
         if ext not in (".docx", ".pdf", ".txt", ".md"):
-            return self._redirect("/setup", "Please upload a .docx, .pdf or .txt file.")
+            return self._redirect(back, "Please upload a .docx, .pdf or .txt file.")
+        problem = check_resume_file(ext, data)
+        if problem:
+            return self._redirect(back, problem)
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(name))[:80] or "resume" + ext
-        rel = os.path.join("resumes", safe).replace("\\", "/")
+        rel = unused_resume_path(safe)
         with open(config.path(rel), "wb") as f:
             f.write(data)
         try:
             text = extract_text(config.path(rel))
         except RuntimeError as e:
-            return self._redirect("/setup" if p is None else "/settings", str(e))
+            os.remove(config.path(rel))
+            return self._redirect(back, str(e))
         if len(text.strip()) < 100:
-            return self._redirect("/setup" if p is None else "/settings",
-                                  "I couldn't read much text from that file. If it's a scanned PDF, upload a .docx instead.")
+            os.remove(config.path(rel))
+            return self._redirect(back, "I couldn't read much text from that file. "
+                                        "If it's a scanned PDF, upload a .docx instead.")
         parsed = parse_resume(text)
         first = p is None
         p = p or config._merge(config.DEFAULT_PROFILE, {})
         p = apply_parsed(p, parsed, overwrite_empty_only=not first)
-        p["resumes"] = [r for r in p.get("resumes") or [] if r["file"] != rel] + [
-            {"label": label or os.path.splitext(safe)[0].replace("_", " "), "file": rel}]
+        resumes = p.get("resumes") or []
+        slot = next((r for r in resumes if replace and r["file"] == replace), None)
+        if slot:
+            old = slot["file"]
+            slot["file"] = rel
+            if label:
+                slot["label"] = label
+        else:
+            resumes.append({"label": label or os.path.splitext(safe)[0].replace("_", " "), "file": rel})
+        p["resumes"] = resumes
         config.save_profile(p)
-        msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job titles. "
-               "Check everything below, choose Remote / Hybrid / On-site and your area, then save.")
-        return self._redirect("/settings", msg)
+        if first:
+            msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job "
+                   "titles. Check everything below, choose Remote / Hybrid / On-site and your area, then save.")
+            return self._redirect("/settings", msg)
+        dropped = rescore(p)
+        msg = (f"Updated {slot['label']} to {os.path.basename(rel)}. Your previous file ({os.path.basename(old)}) "
+               "is still in my-data/resumes." if slot else
+               f"Added {os.path.basename(rel)}: found {len(parsed['skills'])} skills.")
+        msg += " Jobs waiting for review were scored again" + (
+            f", and {dropped} that no longer fit were removed." if dropped else ".")
+        return self._redirect("/settings#resumes", msg)
+
+
+def check_resume_file(ext, data):
+    """A reason the upload isn't a real resume file, or "" if it looks fine."""
+    if ext == ".docx":
+        import io
+        import zipfile
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                if "word/document.xml" not in z.namelist():
+                    raise zipfile.BadZipFile
+        except zipfile.BadZipFile:
+            return "That file doesn't look like a Word document. Save your resume as .docx and try again."
+    elif ext == ".pdf" and not data.startswith(b"%PDF"):
+        return "That file doesn't look like a PDF. Try saving it again as PDF, or upload a .docx."
+    return ""
+
+
+def unused_resume_path(filename):
+    """resumes/<filename>, with today's date (and a number if needed) added so an older file is never overwritten."""
+    base, ext = os.path.splitext(filename)
+    rel = f"resumes/{filename}"
+    n = 1
+    while os.path.exists(config.path(rel)):
+        rel = f"resumes/{base}_{dt.date.today().isoformat()}{'' if n == 1 else '_' + str(n)}{ext}"
+        n += 1
+    return rel
 
 
 def serve(open_browser=True):

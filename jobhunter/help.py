@@ -60,6 +60,9 @@ TIPS = {
     "Add": "Adds the question to your answer bank.",
     "Save profile": "Saves your profile and re-checks your current matches against it.",
     "Upload and analyze": "Reads the resume and fills in your profile from it.",
+    "Upload new version": "Replaces this resume with an updated file. The old file stays in my-data/resumes, and "
+                          "jobs waiting for review are scored again against the new version.",
+    "Resumes": "Your resumes. Upload a new version whenever you update yours.",
     "Remove": "Removes this resume from your profile. The file stays in my-data/resumes.",
     "Take the tour": "Walks you through this page step by step.",
 }
