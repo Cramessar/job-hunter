@@ -167,9 +167,10 @@ TOURS = {
          "it asks for."),
         ('[data-tour="looking-for"]', "What you're looking for",
          "Job titles, remote, hybrid or on-site, and your area. The search uses these."),
-        ('[data-tour="pay"]', "Your pay target",
-         "Drag to the lowest yearly pay you want, from $0 (any pay) to $300,000. Jobs listing less are hidden, "
-         "it counts toward Match, and pre-fill uses it for desired-salary questions."),
+        ('[data-tour="pay"]', "Your pay range",
+         "Drag the two handles to the yearly pay range you want, from $0 to $300,000, or type an amount in Minimum "
+         "or Maximum and the slider jumps to it. Jobs outside the range are hidden, it counts toward Match, and "
+         "pre-fill uses it for desired-salary questions. Leave Maximum blank for no maximum."),
         ('[data-tour="details"]', "Your details",
          "Used to fill in application forms. Check they're right before you pre-fill."),
     ],

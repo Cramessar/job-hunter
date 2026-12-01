@@ -55,7 +55,8 @@ DEFAULT_PROFILE = {
         "location": "",           # e.g. "New York, NY" (used for hybrid and on-site jobs)
         "radius_miles": 30,       # used by Adzuna; other sources match your metro area
         "remote_country": "US",   # remote jobs must be open to people in this country
-        "min_salary": 0,          # pay target from the slider, $0 to $300,000 a year (0 = any pay)
+        "min_salary": 0,          # pay range from the slider, $0 to $300,000 a year (0 = any pay)
+        "max_salary": 0,          # top of the pay range (0 = no maximum)
         "exclude_words": ["intern", "internship"],
         "max_age_days": 30,
         "min_match": 40,
@@ -70,7 +71,7 @@ DEFAULT_PROFILE = {
 }
 
 
-PAY_MAX = 300000      # top of the pay target slider (USD a year)
+PAY_MAX = 300000      # top of the pay range slider (USD a year)
 PAY_STEP = 5000
 
 
@@ -84,6 +85,25 @@ def pay_target(p):
     except (TypeError, ValueError):
         return 0
     return max(0, min(PAY_MAX, v))
+
+
+def pay_cap(p):
+    """The top of your pay range in USD (0 = no maximum). Jobs whose lowest listed pay is above it are hidden."""
+    try:
+        v = int(float((p or {}).get("search", {}).get("max_salary") or 0))
+    except (TypeError, ValueError):
+        return 0
+    return 0 if v <= 0 or v >= PAY_MAX else v
+
+
+def salary_answer(p):
+    """What pre-fill types when an application asks for your desired salary."""
+    lo, hi = pay_target(p), pay_cap(p)
+    if lo and hi:
+        return f"${lo:,} - ${hi:,} (flexible)"
+    if lo:
+        return f"${lo:,}+ (flexible)"
+    return f"Up to ${hi:,} (flexible)" if hi else ""
 
 
 def _merge(base, over):
