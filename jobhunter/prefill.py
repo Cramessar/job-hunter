@@ -63,8 +63,12 @@ LABEL_JS = r"""
   const out = [];
   document.querySelectorAll('input, textarea, select').forEach((el, i) => {
     if (el.type === 'hidden' || el.disabled) return;
+    // Hidden helper inputs that form libraries add behind custom dropdowns and checkboxes aren't questions.
+    if (el.getAttribute('aria-hidden') === 'true' || /hidden-input/i.test(el.id || el.name || '')) return;
     let label = '';
-    if (el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) label = l.innerText; }
+    const lb = el.getAttribute('aria-labelledby');
+    if (lb) label = lb.split(/\s+/).map(id => { const n = document.getElementById(id); return n ? n.innerText : ''; }).join(' ').trim();
+    if (!label && el.id) { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) label = l.innerText; }
     if (!label) { const l = el.closest('label'); if (l) label = l.innerText; }
     if (!label) { const fs = el.closest('fieldset, .field, .application-question, [class*="question"], [class*="Field"]');
                   if (fs) { const t = fs.querySelector('legend, label, .text, [class*="label"]'); if (t) label = t.innerText; } }
