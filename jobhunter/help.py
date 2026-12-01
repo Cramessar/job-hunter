@@ -58,13 +58,21 @@ TIPS = {
     "Save letter": "Saves your edits. Pre-fill uses this text.",
     "Add job": "Adds the job from the link. The title, company and description are read from the posting.",
     # answers, profile
-    "Save answer": "Saves this answer. Pre-fill fills it in whenever a form asks this question.",
+    "Save all answers": "Saves every answer on this page at once. Pre-fill fills them in whenever a form asks "
+                        "those questions.",
     "Delete": "Removes this question and its answer.",
     "Add": "Adds the question to your answer bank.",
     "Save profile": "Saves your profile and re-checks your current matches against it.",
     "Upload and analyze": "Reads the resume and fills in your profile from it.",
+    "Upload new version": "Replaces this resume with an updated file. The old file stays in my-data/resumes, and "
+                          "jobs waiting for review are scored again against the new version.",
+    "Resumes": "Your resumes. Upload a new version whenever you update yours.",
     "Remove": "Removes this resume from your profile. The file stays in my-data/resumes.",
     "Take the tour": "Walks you through this page step by step.",
+    "Save skills": "Saves the ticked skills as your skills list and scores your new jobs again.",
+    "How scoring works": "What goes into the Match and Fit scores, and which resume is used for each job.",
+    "how scoring works": "What goes into the Match and Fit scores, and which resume is used for each job.",
+    "choose from the skills checklist": "Tick your skills from a list instead of typing them.",
 }
 
 # The tour for each page: (where to point, heading, what it does). Steps whose target isn't on the page are skipped.
@@ -137,12 +145,22 @@ TOURS = {
         ('[data-tour="skill-filters"]', "Which jobs to count",
          "Count every job, only good matches, or only recent ones."),
     ],
+    "pick": [
+        (None, "Your skills",
+         "Tick the skills you have. They decide part of each job's Match score and count toward Fit."),
+        ('[data-tour="pick-resume"]', "Step 1: from your resume",
+         "The resume reader found these. Untick anything it got wrong."),
+        ('[data-tour="pick-asked"]', "Step 2: what your jobs ask for",
+         "Skills your matches list that aren't in your profile. Tick the ones you have."),
+        ('[data-tour="pick-find"]', "Find and save",
+         "Type to find a skill in any field, then click Save skills. Your new matches are scored again."),
+    ],
     "answers": [
         (None, "Your answer bank",
          "Application forms often ask extra questions like \"Why do you want to work here?\". "
          "Pre-fill lists them here, most common first."),
         ('[data-tour="answer"]', "Answer once, reuse",
-         "Type an answer and click Save answer. Pre-fill fills it in on every form that asks the same or a "
+         "Type an answer and click Save all answers at the bottom. Pre-fill fills it in on every form that asks the same or a "
          "similar question. {company} and {title} are replaced with each job's company and title."),
         ('[data-tour="add-question"]', "Add your own",
          "Add a question you expect to see, with your answer."),

@@ -125,9 +125,35 @@ def save(bank):
     os.replace(tmp, config.path(FILE))
 
 
+# Names and ids that form builders generate for their own use, not questions a person would read,
+# like "base-ui-_R_ca5l6m_-hidden-input" or "react-select-3-input".
+MACHINE_LABEL = re.compile(r"hidden-input|^base-ui-|^radix-|^:r[0-9a-z]*:|^react-select|^mui-|^headlessui-|"
+                           r"^[0-9a-f]{8}-[0-9a-f]{4}-|^field[-_]?\d+$|^input[-_]?\d+$|^question[-_]?\d+$", re.I)
+
+# Placeholder text inside an empty box, picked up when a field has no real label.
+PLACEHOLDER_LABEL = re.compile(r"^(start typing|type here|type to search|search|select|select one|select an option|"
+                               r"choose|choose one|please select|enter text|your answer)\W*$", re.I)
+
+
+def looks_machine_made(label):
+    t = (label or "").strip()
+    if MACHINE_LABEL.search(t) or PLACEHOLDER_LABEL.match(t):
+        return True
+    # one long token with _ or - and digits ("_R_ca5l6m_", "q_12345_answer") is an id, not a question
+    return " " not in t and len(t) > 12 and bool(re.search(r"[_-]", t)) and bool(re.search(r"\d", t))
+
+
 def usable_label(label):
     n = norm_label(label)
-    return bool(n and len(n) >= 3 and not SKIP_LABEL.search(label or ""))
+    return bool(n and len(n) >= 3 and not SKIP_LABEL.search(label or "") and not looks_machine_made(label))
+
+
+def clean(bank):
+    """Drop entries saved under a machine-made id instead of a real question. Returns how many were removed."""
+    junk = [k for k, e in bank.items() if looks_machine_made(e.get("question") or k)]
+    for k in junk:
+        bank.pop(k, None)
+    return len(junk)
 
 
 def _entry(bank, label, company=""):
@@ -177,7 +203,10 @@ def set_answer(bank, key, answer, approved=True):
     e = bank.get(key)
     if e is None:
         return False
-    e["answer"] = (answer or "").strip()[:MAX_LEN]
+    answer = (answer or "").strip()[:MAX_LEN]
+    if answer == (e.get("answer") or "") and bool(e.get("needs_review")) == (not approved):
+        return False                    # nothing changed: keep the date it was last edited
+    e["answer"] = answer
     e["needs_review"] = not approved
     e["updated"] = dt.date.today().isoformat()
     return True

@@ -17,6 +17,8 @@ from . import answers as ab
 from . import config
 from . import help as guide
 from . import insights
+from . import scoring_help
+from . import skillpick
 from . import skills as sk
 from . import sources
 from .letters import draft_letters
@@ -135,10 +137,10 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
-           f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings">My profile</a></nav></header>'
+           f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
            f'{guide.tips_bar(show_tips) if p else ""}'
            f'{search_bar() if search else ""}{body}</div>{tour}</body></html>')
     return guide.add_tips(out)
@@ -182,6 +184,13 @@ def setup_page(flash=""):
     return shell("Set up Job Hunter", body, search=False)
 
 
+def _file_date(rel):
+    try:
+        return dt.datetime.fromtimestamp(os.path.getmtime(config.path(rel))).strftime("%b %d, %Y").replace(" 0", " ")
+    except OSError:
+        return ""
+
+
 def _lines(v):
     return "\n".join(v or [])
 
@@ -219,8 +228,13 @@ def settings_page(p, flash=""):
     k = p.get("api_keys") or {}
     wp = set(s.get("workplace") or [])
     resumes = "".join(
-        f'<li>{esc(r.get("label") or "")} <span class="mute">({esc(os.path.basename(r["file"]))})</span> '
-        f'{post_btn("/resume/remove", {"file": r["file"]}, "Remove")}</li>' for r in p.get("resumes") or [])
+        f'<li style="margin-bottom:10px">{esc(r.get("label") or "")} <span class="mute">({esc(os.path.basename(r["file"]))}'
+        f'{", updated " + _file_date(r["file"]) if _file_date(r["file"]) else ""})</span> '
+        f'{post_btn("/resume/remove", {"file": r["file"]}, "Remove")}'
+        f'<form method="post" action="/upload" enctype="multipart/form-data" class="btns" style="margin-top:6px;align-items:center">'
+        f'<input type="hidden" name="replace" value="{esc(r["file"])}">'
+        f'<input type="file" name="resume" accept=".docx,.pdf,.txt,.md" required>'
+        f'<button>Upload new version</button></form></li>' for r in p.get("resumes") or [])
     yn = lambda name, v: (f'<select name="{name}"><option value="">Leave for me to answer</option>'
                           + "".join(f'<option value="{o}"{" selected" if v == o else ""}>{o.title()}</option>'
                                     for o in ("yes", "no")) + "</select>")
@@ -228,7 +242,7 @@ def settings_page(p, flash=""):
     body = f"""{flash_html(flash)}
 <p class="mute">This is what Job Hunter found on your resume. Fix anything that's wrong, then save.
 Your search uses the <b>job titles</b> and <b>search keywords</b>; your <b>skills</b> decide the Match and Fit scores.</p>
-<div class="card" data-tour="resumes"><h2 style="margin-top:0">Resumes</h2><ul>{resumes or '<li class="mute">None yet</li>'}</ul>
+<div class="card" id="resumes" data-tour="resumes"><h2 style="margin-top:0">Resumes</h2><ul>{resumes or '<li class="mute">None yet</li>'}</ul>
 <details><summary>Add another resume</summary>{UPLOAD_FORM.format(heading="Upload another version", extra="For each job, the app uses the resume that covers the most of the skills it asks for.")}</details></div>
 <form method="post" action="/settings">
 <div class="card" data-tour="looking-for"><h2 style="margin-top:0">What to look for</h2>
@@ -252,6 +266,7 @@ Government jobs in that state show even outside your area. Other states post on 
 allow automated searching, so only their federal jobs show.</p></div>
 
 <div class="card"><h2 style="margin-top:0">Your skills</h2>
+<p class="mute" style="margin:0">Easiest: <a href="/skills/pick">choose from the skills checklist</a>. Or type them here.</p>
 <label>Comma separated. Add skills you have that your resume doesn't mention yet.</label>
 <textarea name="skills">{esc(", ".join(sk.display(x) for x in p.get("skills") or []))}</textarea>
 <label>Achievements used in template cover letters (one per line, from your resume)</label>
@@ -528,7 +543,7 @@ If a site can't be read, fill in the details below yourself.</p>
 <div class="btns"><button class="p">Add job</button></div></form></details>"""
     body = (f"{flash_html(flash)}{search_box}<p class='mute'><b>Match</b> = how well the job fits what you're "
             "looking for (title, skills, pay, location). <b>Fit</b> = how many of the listing's skills are on your "
-            f"resume. Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
+            f"resume (<a href='/how'>how scoring works</a>). Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
             f"<section class=\"status\" data-tour=\"tabs\"><h3 class=\"sec\">Job Status</h3><nav>{nav}</nav></section>"
             f"{filt}{''.join(cards)}{add}{STAGE_LIST}")
     return shell("Job Hunter", body, refresh=running)
@@ -628,7 +643,8 @@ def job_page(p, job_id, flash=""):
 <b>Fit {r['fit']}/100 ({esc(r['fit_label'] or '')})</b> <span class="mute">share of this listing's skills that are on your resume</span><br>
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
-{('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}</div>
+{('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}
+<br><a href="/how">How scoring works</a> · <a href="/skills/pick">Have a missing skill? Tick it in your skills</a></div>
 {stage_card(r, back)}{company_notes_card(con, r, back)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
@@ -639,6 +655,18 @@ def job_page(p, job_id, flash=""):
 
 
 # --------------------------------------------------------------------------- skills / progress / answers
+
+def skill_pick_page(p, flash=""):
+    from .resume import parse_resume
+    from .store import resume_texts
+    texts = [t for _, t in resume_texts(p)]
+    found = []
+    for t in texts:
+        found += parse_resume(t)["skills"]
+    rows = db().execute("SELECT missing FROM jobs WHERE status != 'skipped'").fetchall()
+    secs = skillpick.sections(p.get("skills") or [], found, " ".join(texts).lower(), skillpick.asked_counts(rows))
+    return shell("Your skills", skillpick.page_body(secs, flash_html(flash)), page="pick")
+
 
 SCOPES = {"active": ("Jobs you haven't skipped", "status != 'skipped'"),
           "good": ("Good matches (Match 60+)", "status != 'skipped' AND score >= 60"),
@@ -666,7 +694,7 @@ def skills_page(p, scope="active", days=0):
             + "</nav>")
     intro = ("<p class='mute'>The skills job listings ask for that aren't on your resume, by the kind of role. "
              "Each cell is the share of that role's jobs asking for the skill; darker means more jobs. Click a "
-             "skill to see those jobs. If you already have a skill, add it in <a href='/settings'>My profile</a>; "
+             "skill to see those jobs. If you already have a skill, tick it in <a href='/skills/pick'>your skills checklist</a>; "
              "if not, the top of this chart is what to learn next.</p>")
     if not rows or not hm["skills"]:
         return shell("Skills", intro + filt + '<p class="mute">No missing skills to show yet. Find some jobs first.</p>')
@@ -777,6 +805,8 @@ recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once 
 
 def answers_page(flash=""):
     bank = ab.load()
+    if ab.clean(bank):          # entries saved under a form's internal id instead of a real question
+        ab.save(bank)
     items = ab.most_common(bank)
     cards = []
     for key, e in items:
@@ -785,12 +815,13 @@ def answers_page(flash=""):
                   '<span class="pill" style="color:var(--acc)">fills in automatically</span>')
         variants = e.get("variants") or []
         also = (f'<div class="why">Also asked as: {esc("; ".join(variants[:4]))}</div>' if variants else "")
+        ok = (f'<label class="checks" style="margin:0"><input type="checkbox" name="ok::{esc(key)}" value="1"> '
+              f'Looks good to reuse</label>' if e.get("needs_review") else "")
         cards.append(f"""<div class="card" data-tour="answer"><div class="row"><div><div class="t">{esc(e.get("question") or key)}{status}</div>
 <div class="mute">Seen on {e.get("seen", 0)} application{"s" if e.get("seen", 0) != 1 else ""} · filled {e.get("uses", 0)} time{"s" if e.get("uses", 0) != 1 else ""}</div>{also}</div></div>
-<form method="post" action="/answers/save"><input type="hidden" name="key" value="{esc(key)}">
-<textarea name="answer" placeholder="Your answer">{esc(e.get("answer") or "")}</textarea>
-<div class="btns"><button class="p">Save answer</button><button formaction="/answers/delete">Delete</button></div>
-</form></div>""")
+<textarea name="answer::{esc(key)}" placeholder="Your answer">{esc(e.get("answer") or "")}</textarea>
+<div class="btns" style="align-items:center">{ok}<button formaction="/answers/delete" name="delete" value="{esc(key)}"
+formnovalidate onclick="return confirm('Delete this question?')">Delete</button></div></div>""")
     body = f"""{flash_html(flash)}<p class="mute">The questions application forms ask that your profile doesn't cover,
 most common first. Pre-fill notes each one it sees, and saves what you type into them when you close the window.
 Give a question an answer here and pre-fill fills it in on every form that asks it, worded the same or close to it.
@@ -801,7 +832,10 @@ company, then save. You still review every form before you submit it.</p>
 <details class="card" data-tour="add-question"><summary><b>Add a question</b></summary><form method="post" action="/answers/add">
 <label>Question</label><input type="text" name="question" required placeholder="Why do you want to work at {{company}}?">
 <label>Your answer</label><textarea name="answer"></textarea><div class="btns"><button class="p">Add</button></div></form></details>
-{"".join(cards) or '<p class="mute">No questions yet. They appear here after you pre-fill an application.</p>'}"""
+{(f'<form method="post" action="/answers/save">{"".join(cards)}'
+   f'<div class="btns" style="position:sticky;bottom:0;background:var(--bg);padding:10px 0">'
+   f'<button class="p">Save all answers</button></div></form>') if cards
+  else '<p class="mute">No questions yet. They appear here after you pre-fill an application.</p>'}"""
     return shell("Answers", body)
 
 
@@ -881,12 +915,16 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         g = lambda k, d="": q.get(k, [d])[0]
         p = config.load_profile()
-        if u.path == "/setup" or (p is None and u.path in ("/", "/settings")):
+        if u.path == "/setup" or (p is None and u.path in ("/", "/settings", "/how", "/skills/pick")):
             return self._send(setup_page(g("m")))
         if u.path == "/settings":
             return self._send(settings_page(p, g("m")))
         if u.path == "/job":
             return self._send(job_page(p, g("id"), g("m")))
+        if u.path == "/how":
+            return self._send(shell("How scoring works", scoring_help.page_body(p), page="how"))
+        if u.path == "/skills/pick":
+            return self._send(skill_pick_page(p, g("m")))
         if u.path == "/skills":
             try:
                 days = max(0, int(g("days", "0") or 0))
@@ -927,7 +965,7 @@ class Handler(BaseHTTPRequestHandler):
         g = lambda k: (form.get(k) or [""])[0]
         p = config.load_profile()
         if self.path == "/upload":
-            return self._upload(p, files.get("resume"), g("label"))
+            return self._upload(p, files.get("resume"), g("label"), g("replace"))
         if p is None:
             return self._redirect("/setup")
         if self.path == "/settings":
@@ -935,6 +973,8 @@ class Handler(BaseHTTPRequestHandler):
             config.save_profile(p)
             dropped = rescore(p)
             return self._redirect("/settings", "Saved." + (f" Removed {dropped} jobs that no longer fit." if dropped else ""))
+        if self.path == "/skills/pick":
+            return self._save_skill_pick(p, form)
         if self.path == "/usajobs":
             k = p.setdefault("api_keys", {})
             k["usajobs_email"], k["usajobs_key"] = g("usajobs_email").strip(), g("usajobs_key").strip()
@@ -975,16 +1015,24 @@ class Handler(BaseHTTPRequestHandler):
                                   if started else "A search is already running.")
         if self.path == "/add":
             return self._add_job(p, g)
-        if self.path == "/answers/save":
+        if self.path in ("/answers/save", "/answers/delete"):
+            # One form holds every answer, so save them all (a Delete click keeps your other edits too).
             bank = ab.load()
-            ab.set_answer(bank, g("key"), g("answer"))
+            changed = 0
+            for k, v in form.items():
+                key = k[len("answer::"):]
+                if k.startswith("answer::") and key in bank and key != g("delete"):
+                    e = bank[key]
+                    edited = (v[0] or "").strip() != (e.get("answer") or "")
+                    approve = g("ok::" + key) == "1" or edited or not e.get("needs_review")
+                    changed += ab.set_answer(bank, key, v[0], approved=approve)
+            if self.path == "/answers/delete":
+                bank.pop(g("delete"), None)
+                msg = "Question deleted." + (f" Saved {changed} other change{'s' if changed != 1 else ''}." if changed else "")
+            else:
+                msg = f"Saved {changed} answer{'s' if changed != 1 else ''}." if changed else "No changes to save."
             ab.save(bank)
-            return self._redirect("/answers", "Answer saved.")
-        if self.path == "/answers/delete":
-            bank = ab.load()
-            bank.pop(g("key"), None)
-            ab.save(bank)
-            return self._redirect("/answers", "Question deleted.")
+            return self._redirect("/answers", msg)
         if self.path == "/answers/add":
             bank = ab.load()
             if ab.add_question(bank, g("question"), g("answer")):
@@ -1074,6 +1122,24 @@ class Handler(BaseHTTPRequestHandler):
             msg = "Cover letter rewritten."
         self._redirect(back, msg)
 
+    def _save_skill_pick(self, p, form):
+        if not (form.get("picker") or [""])[0]:
+            return self._redirect("/skills/pick", "Nothing saved. Please try again.")
+        before = [sk.norm(x) for x in p.get("skills") or []]
+        p["skills"] = skillpick.chosen(form.get("skill", []), (form.get("extra") or [""])[0], before)
+        config.save_profile(p)
+        dropped = rescore(p)
+        added = [x for x in p["skills"] if x not in before]
+        removed = [x for x in before if x not in p["skills"]]
+        msg = f"Saved {len(p['skills'])} skills."
+        if added:
+            msg += " Added: " + ", ".join(sk.display(x) for x in added[:12]) + ("…" if len(added) > 12 else "") + "."
+        if removed:
+            msg += " Removed: " + ", ".join(sk.display(x) for x in removed[:12]) + ("…" if len(removed) > 12 else "") + "."
+        msg += " Jobs waiting for review were scored again" + (
+            f", and {dropped} that no longer fit were removed." if dropped else ".")
+        return self._redirect("/skills/pick", msg)
+
     def _add_job(self, p, g):
         url, title, company = g("url").strip(), g("title").strip(), g("company").strip()
         if not url:
@@ -1098,34 +1164,84 @@ class Handler(BaseHTTPRequestHandler):
         draft_letters(p, job_id=jid)
         return self._redirect(f"/job?id={urllib.parse.quote(jid)}", f"Added {title} at {company}.")
 
-    def _upload(self, p, upload, label):
+    def _upload(self, p, upload, label, replace=""):
+        back = "/setup" if p is None else "/settings"
         if not upload or not upload[1]:
-            return self._redirect("/setup", "Choose a resume file first.")
+            return self._redirect(back, "Choose a resume file first.")
         name, data = upload
         ext = os.path.splitext(name)[1].lower()
         if ext not in (".docx", ".pdf", ".txt", ".md"):
-            return self._redirect("/setup", "Please upload a .docx, .pdf or .txt file.")
+            return self._redirect(back, "Please upload a .docx, .pdf or .txt file.")
+        problem = check_resume_file(ext, data)
+        if problem:
+            return self._redirect(back, problem)
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(name))[:80] or "resume" + ext
-        rel = os.path.join("resumes", safe).replace("\\", "/")
+        rel = unused_resume_path(safe)
         with open(config.path(rel), "wb") as f:
             f.write(data)
         try:
             text = extract_text(config.path(rel))
         except RuntimeError as e:
-            return self._redirect("/setup" if p is None else "/settings", str(e))
+            os.remove(config.path(rel))
+            return self._redirect(back, str(e))
         if len(text.strip()) < 100:
-            return self._redirect("/setup" if p is None else "/settings",
-                                  "I couldn't read much text from that file. If it's a scanned PDF, upload a .docx instead.")
+            os.remove(config.path(rel))
+            return self._redirect(back, "I couldn't read much text from that file. "
+                                        "If it's a scanned PDF, upload a .docx instead.")
         parsed = parse_resume(text)
         first = p is None
         p = p or config._merge(config.DEFAULT_PROFILE, {})
         p = apply_parsed(p, parsed, overwrite_empty_only=not first)
-        p["resumes"] = [r for r in p.get("resumes") or [] if r["file"] != rel] + [
-            {"label": label or os.path.splitext(safe)[0].replace("_", " "), "file": rel}]
+        resumes = p.get("resumes") or []
+        slot = next((r for r in resumes if replace and r["file"] == replace), None)
+        if slot:
+            old = slot["file"]
+            slot["file"] = rel
+            if label:
+                slot["label"] = label
+        else:
+            resumes.append({"label": label or os.path.splitext(safe)[0].replace("_", " "), "file": rel})
+        p["resumes"] = resumes
         config.save_profile(p)
-        msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job titles. "
-               "Check everything below, choose Remote / Hybrid / On-site and your area, then save.")
-        return self._redirect("/settings", msg)
+        if first:
+            msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job "
+                   "titles. Check everything below, choose Remote / Hybrid / On-site and your area, then save. "
+                   "Then open the skills checklist (link in the Your skills box) to tick any skills the reader missed.")
+            return self._redirect("/settings", msg)
+        dropped = rescore(p)
+        msg = (f"Updated {slot['label']} to {os.path.basename(rel)}. Your previous file ({os.path.basename(old)}) "
+               "is still in my-data/resumes." if slot else
+               f"Added {os.path.basename(rel)}: found {len(parsed['skills'])} skills.")
+        msg += " Jobs waiting for review were scored again" + (
+            f", and {dropped} that no longer fit were removed." if dropped else ".")
+        return self._redirect("/settings#resumes", msg)
+
+
+def check_resume_file(ext, data):
+    """A reason the upload isn't a real resume file, or "" if it looks fine."""
+    if ext == ".docx":
+        import io
+        import zipfile
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                if "word/document.xml" not in z.namelist():
+                    raise zipfile.BadZipFile
+        except zipfile.BadZipFile:
+            return "That file doesn't look like a Word document. Save your resume as .docx and try again."
+    elif ext == ".pdf" and not data.startswith(b"%PDF"):
+        return "That file doesn't look like a PDF. Try saving it again as PDF, or upload a .docx."
+    return ""
+
+
+def unused_resume_path(filename):
+    """resumes/<filename>, with today's date (and a number if needed) added so an older file is never overwritten."""
+    base, ext = os.path.splitext(filename)
+    rel = f"resumes/{filename}"
+    n = 1
+    while os.path.exists(config.path(rel)):
+        rel = f"resumes/{base}_{dt.date.today().isoformat()}{'' if n == 1 else '_' + str(n)}{ext}"
+        n += 1
+    return rel
 
 
 def serve(open_browser=True):
