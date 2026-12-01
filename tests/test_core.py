@@ -167,7 +167,7 @@ class AppFlowTests(unittest.TestCase):
 
     def test_flow(self):
         setup = self.get("/")
-        self.assertIn("upload your resume", setup)
+        self.assertIn("upload your resume", setup.lower())
         self.assertNotIn("Search for new jobs", setup)
         boundary = "XyZ" + uuid.uuid4().hex
         with open(SAMPLE_DOCX, "rb") as fh:

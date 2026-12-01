@@ -6,7 +6,7 @@ import re
 import sqlite3
 
 from . import config
-from .matching import best_resume, gap_analysis, resume_low, score_job
+from .matching import gap_analysis, pick_resume, resume_low, score_job
 from .resume import extract_text
 
 STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "ghosted", "skipped"]
@@ -73,7 +73,7 @@ def analyze(j, profile, resumes, rlow):
     if not res:
         return None
     score, reasons = res
-    ridx = best_resume(j.get("description"), resumes)
+    ridx = pick_resume(j.get("title"), j.get("description"), profile, resumes)
     r_low = resume_low(profile, [resumes[ridx][1]]) if resumes else rlow
     g = gap_analysis(j.get("description"), r_low, profile.get("skills") or [],
                      int(profile.get("years_experience") or 0))
@@ -149,7 +149,7 @@ def add_manual(profile, url, title, company, location="", description="", salary
             location or "", url, apply_url or url, description, None, salary, hint)
     resumes = resume_texts(profile)
     rlow = resume_low(profile, [t for _, t in resumes])
-    ridx = best_resume(description, resumes)
+    ridx = pick_resume(title, description, profile, resumes)
     g = gap_analysis(description, rlow, profile.get("skills") or [], int(profile.get("years_experience") or 0))
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     con = db()
