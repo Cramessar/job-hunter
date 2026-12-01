@@ -7,7 +7,7 @@ from .matching import title_score
 
 FOLLOW_UP_DAYS = 7
 GHOST_DAYS = 30
-ACTIVE = ("new", "saved", "applied", "interview", "offer", "rejected", "ghosted")
+ACTIVE = ("new", "saved", "applied", "interview", "offer", "rejected", "declined", "ghosted")
 
 
 def role_for(job_title, targets):
@@ -81,7 +81,7 @@ def follow_ups_due(con, days=FOLLOW_UP_DAYS, now=None):
 def funnel(con):
     """Counts for applied -> heard back -> interview -> offer."""
     c = lambda q: con.execute("SELECT COUNT(*) FROM jobs WHERE " + q).fetchone()[0]
-    applied = c("status IN ('applied','interview','offer','rejected','ghosted') OR applied_at IS NOT NULL")
+    applied = c("status IN ('applied','interview','offer','rejected','declined','ghosted') OR applied_at IS NOT NULL")
     return {
         "applied": applied,
         "replied": c("status IN ('interview','offer','rejected') OR interview_at IS NOT NULL"),
@@ -89,5 +89,6 @@ def funnel(con):
         "offer": c("status='offer'"),
         "rejected": c("status='rejected'"),
         "ghosted": c("status='ghosted'"),
+        "declined": c("status='declined'"),
         "waiting": c("status='applied'"),
     }
