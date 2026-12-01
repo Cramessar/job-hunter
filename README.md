@@ -74,6 +74,8 @@ Click **Search for new jobs** once a day to pick up new listings.
 
 The first time you open each page, a short tour points out what each part does. Hover over any button (or tab to it with the keyboard) for a one-line explanation. Untick **Show tips** at the top of any page to turn tips and tours off, tick it to bring them back, and click **Take the tour** to replay a page's tour at any time. The setting is saved in your profile, so each person using the app chooses for themselves.
 
+**Dark mode.** The app follows your computer's light or dark setting. To pick one yourself, use the **Theme** menu at the top right of any page (Auto, Light or Dark). Your choice is remembered in that browser.
+
 ## Setting up USAJOBS (federal jobs)
 
 USAJOBS search is optional and **off until you set it up**, because it needs your own free API key. Each person requests their own key; don't share yours. It's saved only in your `my-data` folder, which `.gitignore` keeps out of Git, so it never ends up on GitHub.
