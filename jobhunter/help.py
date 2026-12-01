@@ -50,7 +50,9 @@ TIPS = {
     "I followed up": "Notes that you sent a follow-up, so the reminder goes away.",
     "Got an offer": "Moves the job to Offer.",
     "Mark rejected": "Moves the job to your Rejected list (Progress page and the Rejected tab).",
+    "I turned it down": "For when you withdraw or say no to an offer. Moves the job to Turned down (a tab and a list on the Progress page).",
     "Undo": "Moves the job back to Applied.",
+    "Undo: back to Applied": "Moves the job back to Applied.",
     "Move back to New": "Puts the job back in New.",
     "Rewrite cover letter": "Throws away this cover letter and writes a fresh one.",
     "Save letter": "Saves your edits. Pre-fill uses this text.",
@@ -78,7 +80,7 @@ TOURS = {
          "Click this once a day. It checks the job boards for new listings that fit your profile. "
          "It takes 1 to 3 minutes, and the list updates by itself."),
         ('[data-tour="tabs"]', "Job Status",
-         "Every job sits in one tab: New, Saved, Applied, Interview, Offer, Rejected, Ghosted or Skipped. "
+         "Every job sits in one tab: New, Saved, Applied, Interview, Offer, Rejected, Turned down, Ghosted or Skipped. "
          "The buttons on a job move it between tabs."),
         ('[data-tour="filters"]', "Workplace Setup and Job Fit",
          "Workplace Setup shows only remote, hybrid or on-site jobs. Job Fit hides jobs whose skill list your "
@@ -125,6 +127,8 @@ TOURS = {
          "Every application still waiting for a reply. When a company turns you down, click Mark rejected."),
         ('[data-tour="rejected"]', "Rejected",
          "Jobs that turned you down, kept here for your records. Undo moves one back to Applied."),
+        ('[data-tour="declined"]', "Turned down",
+         "Jobs you withdrew from or said no to. Add why in Company notes. Undo moves one back to Applied."),
     ],
     "skills": [
         ('[data-tour="heat"]', "Skills to learn next",

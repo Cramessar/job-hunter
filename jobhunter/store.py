@@ -9,7 +9,13 @@ from . import config
 from .matching import best_resume, gap_analysis, resume_low, score_job
 from .resume import extract_text
 
-STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "ghosted", "skipped"]
+STATUSES = ["new", "saved", "applied", "interview", "offer", "rejected", "declined", "ghosted", "skipped"]
+# Tab names that differ from the status word. "declined" = you turned the job down (withdrew or said no to an offer).
+STATUS_LABELS = {"declined": "Turned down"}
+
+
+def status_label(s):
+    return STATUS_LABELS.get(s, (s or "").title())
 # Columns added after the first release; db() adds them to older databases.
 LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT",
                  "interview_stage": "TEXT", "next_interview": "TEXT", "interview_notes": "TEXT"}
@@ -122,7 +128,7 @@ def set_status(con, job_id, status, now=None):
                     (now, now, INTERVIEW_STAGES[1], job_id))
     elif status == "offer":
         con.execute("UPDATE jobs SET applied_at=COALESCE(applied_at, ?), closed_at=? WHERE id=?", (now, now, job_id))
-    elif status in ("rejected", "ghosted"):
+    elif status in ("rejected", "declined", "ghosted"):
         con.execute("UPDATE jobs SET closed_at=? WHERE id=?", (now, job_id))
     elif status in ("new", "saved"):
         con.execute("UPDATE jobs SET applied_at=NULL, interview_at=NULL, followed_up_at=NULL, closed_at=NULL, "

@@ -22,7 +22,7 @@ from . import sources
 from .letters import draft_letters
 from .resume import US_STATES, extract_text, parse_resume
 from .search import run_search
-from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, add_company_note, add_manual, clean_stage,
+from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, status_label, add_company_note, add_manual, clean_stage,
                     company_notes, count_company_notes, db, delete_company_note, next_stage, prev_stage, rescore,
                     salary_str, set_interview, set_status)
 
@@ -95,7 +95,7 @@ pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;ove
 a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-weight:600}.scroll{overflow-x:auto}
 table.heat{border-collapse:collapse;font-size:13px;min-width:100%}table.heat th,table.heat td{border:1px solid var(--line);padding:6px 8px;text-align:center}
 table.heat th{font-weight:600;background:var(--card)}table.heat th.role{text-align:left;white-space:nowrap}table.heat th.sk{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;vertical-align:bottom;padding:8px 4px}
-table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:22px;background:var(--acc);border-radius:5px;min-width:2px}.bar.rej{background:var(--rej)}
+table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:22px;background:var(--acc);border-radius:5px;min-width:2px}.bar.rej{background:var(--rej)}.bar.dec{background:var(--mute)}
 h3.sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 -4px}
 .filters{display:flex;gap:6px 28px;flex-wrap:wrap}.filters nav{margin:8px 0 4px}
 .frow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;margin:6px 0}
@@ -413,22 +413,34 @@ def track_line(r):
     return esc(" · ".join(bits))
 
 
+TURN_DOWN_ASK = ("Mark this job as turned down? Use this when you withdraw or say no to an offer. "
+                 "Undo is on the Progress page.")
+
+
+def turn_down_btn(f):
+    return post_btn("/action", dict(f, do="declined"), "I turned it down", confirm=TURN_DOWN_ASK)
+
+
 def status_buttons(r, f):
     st = r["status"]
     if st == "applied":
         acts = [post_btn("/action", dict(f, do="interview"), "Got an interview", True)]
         if not r["followed_up_at"]:
             acts.append(post_btn("/action", dict(f, do="followed"), "I followed up"))
-        return acts + [company_notes_link(r), post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
+        return acts + [company_notes_link(r), post_btn("/action", dict(f, do="rejected"), "Mark rejected"), turn_down_btn(f)]
     if st == "interview":
         return [post_btn("/action", dict(f, do="nextround"), "Next round", True),
                 post_btn("/action", dict(f, do="prevround"), "Back a round"), stage_quick(r, f.get("back", "/")),
                 company_notes_link(r),
                 post_btn("/action", dict(f, do="offer"), "Got an offer"),
-                post_btn("/action", dict(f, do="rejected"), "Mark rejected")]
+                post_btn("/action", dict(f, do="rejected"), "Mark rejected"), turn_down_btn(f)]
+    if st == "offer":
+        return [company_notes_link(r), turn_down_btn(f), post_btn("/action", dict(f, do="new"), "Move back to New")]
+    if st == "declined":
+        return [company_notes_link(r), post_btn("/action", dict(f, do="applied"), "Undo: back to Applied")]
     if st == "ghosted":
         return [post_btn("/action", dict(f, do="interview"), "They replied: interview", True),
-                post_btn("/action", dict(f, do="rejected"), "Rejected"),
+                post_btn("/action", dict(f, do="rejected"), "Rejected"), turn_down_btn(f),
                 post_btn("/action", dict(f, do="new"), "Move back to New")]
     if st == "rejected":
         return [post_btn("/action", dict(f, do="applied"), "Undo"), post_btn("/action", dict(f, do="new"), "Move back to New")]
@@ -453,7 +465,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss=""):
     rows = con.execute(q, args).fetchall()
     link = lambda **kw: "/?" + urllib.parse.urlencode({k: v for k, v in dict(
         dict(s=status, wp=wp, fit=min_fit or "", sort=sort if sort == "fit" else "", miss=miss), **kw).items() if v})
-    nav = "".join(f'<a class="{"on" if s == status else ""}" href="{link(s=s)}">{s.title()} ({counts[s]})</a>'
+    nav = "".join(f'<a class="{"on" if s == status else ""}" href="{link(s=s)}">{status_label(s)} ({counts[s]})</a>'
                   for s in STATUSES)
     filt = ('<div class="filters" data-tour="filters"><section><h3 class="sec">Workplace Setup</h3><nav>'
             + "".join(f'<a class="{"on" if v == wp else ""}" href="{link(wp=v)}">{lab}</a>'
@@ -607,11 +619,11 @@ def job_page(p, job_id, flash=""):
     rname = resumes[r["resume"]]["label"] if resumes and r["resume"] < len(resumes) else "none"
     body = f"""<p><a href="/?s={r['status']}">&larr; Back</a></p>{flash_html(flash)}
 <h1>{esc(r['title'])}</h1><p class="mute">{esc(r['company'])} · {esc(r['location'] or '')} · {esc(r['workplace'] or '')} ·
-{salary_str(r) or 'pay not listed'} · status: {r['status']}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''}</p>
+{salary_str(r) or 'pay not listed'} · status: {status_label(r['status'])}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''}</p>
 <div class="btns" data-tour="job-actions">{post_btn('/action', dict(f, do='fill'), 'Pre-fill application', True)}
 <a class="b" href="{esc(r['apply_url'])}" target="_blank" rel="noopener">Open listing</a>
 {post_btn('/action', dict(f, do='applied'), 'Mark applied')}{post_btn('/action', dict(f, do='regen'), 'Rewrite cover letter')}
-{post_btn('/action', dict(f, do='skipped', back='/'), 'Skip')}{remove_btn(r, dict(f, back='/'))}</div>
+{post_btn('/action', dict(f, do='skipped', back='/'), 'Skip')}{turn_down_btn(f) if r['status'] in ('applied', 'interview', 'offer', 'ghosted') else ''}{remove_btn(r, dict(f, back='/'))}</div>
 <div class="card" data-tour="scores"><b>Match {r['score']}/100</b> <span class="mute">{esc(r['reasons'] or '')}</span><br>
 <b>Fit {r['fit']}/100 ({esc(r['fit_label'] or '')})</b> <span class="mute">share of this listing's skills that are on your resume</span><br>
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
@@ -686,11 +698,11 @@ def progress_page(p, flash=""):
     insights.mark_ghosted(con)
     fn = insights.funnel(con)
     stages = [("Applied", fn["applied"]), ("Heard back", fn["replied"]), ("Interview", fn["interview"]),
-              ("Offer", fn["offer"]), ("Rejected", fn["rejected"])]
+              ("Offer", fn["offer"]), ("Rejected", fn["rejected"]), ("Turned down", fn["declined"])]
     top = max(fn["applied"], 1)
     bars = "".join(f'<div class="frow"><div>{lab}</div><div><div class="{cls}" style="width:{round(100 * n / top)}%">'
                    f'</div></div><div><b>{n}</b>{f" <span class=mute>({round(100 * n / top)}%)</span>" if fn["applied"] and lab != "Applied" else ""}</div></div>'
-                   for lab, n, cls in ((lab, n, "bar rej" if lab == "Rejected" else "bar") for lab, n in stages))
+                   for lab, n, cls in ((lab, n, {"Rejected": "bar rej", "Turned down": "bar dec"}.get(lab, "bar")) for lab, n in stages))
     due = insights.follow_ups_due(con)
     due_html = "".join(
         f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">{esc(r["title"])}</a></div>'
@@ -698,7 +710,7 @@ def progress_page(p, flash=""):
         f'<a class="b" href="{esc(r["url"])}" target="_blank" rel="noopener">Open listing</a>'
         f'{post_btn("/action", {"id": r["id"], "do": "followed", "back": "/progress"}, "I followed up", True)}'
         f'{post_btn("/action", {"id": r["id"], "do": "interview", "back": "/progress"}, "Got an interview")}'
-        f'{post_btn("/action", {"id": r["id"], "do": "rejected", "back": "/progress"}, "Mark rejected")}</div></div>'
+        f'{post_btn("/action", {"id": r["id"], "do": "rejected", "back": "/progress"}, "Mark rejected")}{turn_down_btn({"id": r["id"], "back": "/progress"})}</div></div>'
         for r, d in due)
     due_ids = {r["id"] for r, _ in due}
     act = lambda r, do, label, primary=False: post_btn("/action", {"id": r["id"], "do": do, "back": "/progress"},
@@ -708,12 +720,14 @@ def progress_page(p, flash=""):
                if r["id"] not in due_ids]
     waiting_html = (f'<h2 data-tour="waiting">Waiting to hear back ({len(waiting)})</h2>'
                     '<p class="mute">Applications you haven\'t heard back on yet. When a company turns you down, click '
-                    '<b>Mark rejected</b> to move the job to your Rejected list.</p>'
+                    '<b>Mark rejected</b> to move the job to your Rejected list. If you withdraw or say no to an offer, click '
+                    '<b>I turned it down</b>.</p>'
                     + ("".join(
                         f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">'
                         f'{esc(r["title"])}</a></div><div class="mute">{esc(r["company"])} · applied '
                         f'{when(r["applied_at"])}</div></div><div class="btns">'
-                        f'{act(r, "interview", "Got an interview", True)}{act(r, "rejected", "Mark rejected")}</div></div>'
+                        f'{act(r, "interview", "Got an interview", True)}{act(r, "rejected", "Mark rejected")}'
+                        f'{turn_down_btn({"id": r["id"], "back": "/progress"})}</div></div>'
                         for r in waiting) or '<p class="mute">Nothing else waiting.</p>'))
     interviewing = con.execute("SELECT * FROM jobs WHERE status='interview' "
                                "ORDER BY next_interview IS NULL, next_interview, interview_at DESC").fetchall()
@@ -726,7 +740,7 @@ def progress_page(p, flash=""):
                            f'{esc(stage_text(r))}</div></div><div class="btns">'
                            f'{act(r, "nextround", "Next round", True)}{act(r, "prevround", "Back a round")}'
                            f'{stage_quick(r, "/progress")}{act(r, "offer", "Got an offer")}'
-                           f'{act(r, "rejected", "Mark rejected")}</div></div>'
+                           f'{act(r, "rejected", "Mark rejected")}{turn_down_btn({"id": r["id"], "back": "/progress"})}</div></div>'
                            for r in interviewing) or '<p class="mute">No interviews yet.</p>'))
     rejected = con.execute("SELECT * FROM jobs WHERE status='rejected' ORDER BY closed_at DESC").fetchall()
     rejected_html = (f'<h2 data-tour="rejected">Rejected ({len(rejected)})</h2>'
@@ -739,14 +753,25 @@ def progress_page(p, flash=""):
                          f' · rejected {when(r["closed_at"])}</div></div><div class="btns">'
                          f'{act(r, "applied", "Undo")}</div></div>'
                          for r in rejected) or '<p class="mute">No rejections recorded.</p>'))
+    declined = con.execute("SELECT * FROM jobs WHERE status='declined' ORDER BY closed_at DESC").fetchall()
+    declined_html = (f'<h2 data-tour="declined">Turned down ({len(declined)})</h2>'
+                     '<p class="mute">Jobs you withdrew from or said no to, newest first. Add why in <b>Company notes</b> '
+                     'so you remember next time. <b>Undo</b> moves one back to Applied.</p>'
+                     + ("".join(
+                         f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">'
+                         f'{esc(r["title"])}</a></div><div class="mute">{esc(r["company"])}'
+                         f'{" · applied " + when(r["applied_at"]) if r["applied_at"] else ""}'
+                         f' · turned down {when(r["closed_at"])}</div></div><div class="btns">'
+                         f'{company_notes_link(r)}{act(r, "applied", "Undo")}</div></div>'
+                         for r in declined) or '<p class="mute">Nothing turned down yet.</p>'))
     body = f"""{flash_html(flash)}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
-<p class="mute">Waiting to hear back: {fn["waiting"]} · Rejected: {fn["rejected"]} · No reply after {insights.GHOST_DAYS} days: {fn["ghosted"]}.
+<p class="mute">Waiting to hear back: {fn["waiting"]} · Rejected: {fn["rejected"]} · Turned down: {fn["declined"]} · No reply after {insights.GHOST_DAYS} days: {fn["ghosted"]}.
 Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up move to <a href="/?s=ghosted">Ghosted</a> on their own.</p></div>
 <h2 data-tour="followups">Follow-ups due ({len(due)})</h2>
 <p class="mute">Applications from {insights.FOLLOW_UP_DAYS}+ days ago that you haven't followed up on. A short, polite note to the
 recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once you've sent it.</p>
 {due_html or '<p class="mute">Nothing due right now.</p>'}
-{interviews_html}{waiting_html}{rejected_html}{STAGE_LIST}"""
+{interviews_html}{waiting_html}{rejected_html}{declined_html}{STAGE_LIST}"""
     return shell("Progress", body)
 
 
@@ -1005,6 +1030,7 @@ class Handler(BaseHTTPRequestHandler):
             msg = {"applied": "Marked as applied. Job Hunter will remind you to follow up in a week.",
                    "skipped": "Skipped.", "saved": "Saved for later.", "interview": "Nice! Marked as interview.",
                    "offer": "Congratulations! Marked as offer.", "rejected": "Marked as rejected.",
+                   "declined": "Marked as turned down. It's under the Turned down tab and on the Progress page.",
                    "ghosted": "Marked as no reply.", "new": "Moved back to New."}[action]
         elif action in ("nextround", "prevround"):
             row = con.execute("SELECT company, status, interview_stage FROM jobs WHERE id=?", (jid,)).fetchone()

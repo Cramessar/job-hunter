@@ -419,6 +419,27 @@ class PagesTests(unittest.TestCase):
         self.post("/answers/delete", {"key": "why_company"})
         self.assertEqual(answers.load(), {})
 
+    def test_turned_down(self):
+        con = store.db()
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        con.execute("INSERT INTO jobs (id, title, company, status, score, url, apply_url, source, first_seen, updated) VALUES "
+                    "('td1', 'IT Specialist', 'Hooli', 'new', 70, 'https://example.com/j', 'https://example.com/j', 'manual', ?, ?)", (now, now))
+        con.commit()
+        store.set_status(con, "td1", "offer")
+        self.assertIn("I turned it down", self.get("/job?id=td1"))
+        self.post("/action", {"id": "td1", "do": "declined", "back": "/progress"})
+        row = con.execute("SELECT status, closed_at FROM jobs WHERE id='td1'").fetchone()
+        self.assertEqual(row[0], "declined")
+        self.assertIsNotNone(row[1])
+        page = self.get("/progress")
+        self.assertIn("Hooli", page.split('data-tour="declined"')[1])
+        self.assertIn("turned down today", page)
+        self.assertIn('<div class="frow"><div>Turned down</div><div><div class="bar dec"', page)
+        self.assertIn("Turned down (1)", self.get("/?s=declined"))
+        self.post("/action", {"id": "td1", "do": "applied", "back": "/progress"})
+        row = con.execute("SELECT status, closed_at FROM jobs WHERE id='td1'").fetchone()
+        self.assertEqual((row[0], row[1]), ("applied", None))
+
     def test_rejected_list(self):
         con = store.db()
         now = dt.datetime.now(dt.timezone.utc).isoformat()
