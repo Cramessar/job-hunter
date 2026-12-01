@@ -148,7 +148,10 @@ TOURS = {
          "Upload one or more versions. For each job, Job Hunter uses the one that covers the most of what "
          "it asks for."),
         ('[data-tour="looking-for"]', "What you're looking for",
-         "Job titles, remote, hybrid or on-site, your area, and minimum pay. The search uses these."),
+         "Job titles, remote, hybrid or on-site, and your area. The search uses these."),
+        ('[data-tour="pay"]', "Your pay target",
+         "Drag to the lowest yearly pay you want, from $0 (any pay) to $300,000. Jobs listing less are hidden, "
+         "it counts toward Match, and pre-fill uses it for desired-salary questions."),
         ('[data-tour="details"]', "Your details",
          "Used to fill in application forms. Check they're right before you pre-fill."),
     ],

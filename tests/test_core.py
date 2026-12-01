@@ -106,6 +106,16 @@ class MatchingTests(unittest.TestCase):
         self.assertIsNone(self.score(fake_job("IT Support Specialist", "Remote", salary=(40000, 50000))))
         self.assertIsNotNone(self.score(fake_job("IT Support Specialist", "Remote", salary=(75000, 90000))))
 
+    def test_pay_target_is_clamped_and_used_by_prefill(self):
+        from jobhunter import config, prefill
+        self.p["search"]["min_salary"] = 450000
+        self.assertEqual(config.pay_target(self.p), 300000)
+        self.p["search"]["min_salary"] = -5
+        self.assertEqual(config.pay_target(self.p), 0)
+        self.assertEqual(prefill.field_value("salary", {"cover_letter": ""}, self.p), "")
+        self.p["search"]["min_salary"] = "85000"
+        self.assertEqual(prefill.field_value("salary", {"cover_letter": ""}, self.p), "$85,000+ (flexible)")
+
     def test_gap_analysis(self):
         g = matching.gap_analysis("We use Okta, Jamf, Splunk and Kubernetes. 3+ years of experience.", self.rlow,
                                   self.p["skills"], 8)
