@@ -166,27 +166,37 @@ header nav [data-tip]:hover::after,header nav [data-tip]:focus-visible::after,.t
 .tipsbar{display:flex;gap:12px;align-items:center;justify-content:flex-end;font-size:13px;color:var(--mute);margin:6px 0 0}
 .tipsbar label{display:inline-flex;gap:5px;align-items:center;margin:0;color:var(--mute);font-size:13px;cursor:pointer}
 .tipsbar button{font-size:13px;padding:3px 10px}
-.tour-hi{position:relative;z-index:60;border-radius:8px;box-shadow:0 0 0 4px var(--acc),0 0 0 100vmax rgba(0,0,0,.45)!important}
+/* The tour dims the whole page except the part it's explaining: a see-through box over that part,
+   with a huge dark shadow around it. It's a separate fixed layer, so it works wherever the part sits. */
+#tourhole{position:fixed;z-index:56;border-radius:10px;pointer-events:none;box-shadow:0 0 0 200vmax rgba(0,0,0,.6);
+outline:3px solid var(--acc);outline-offset:0;transition:left .2s ease,top .2s ease,width .2s ease,height .2s ease}
+#tourhole.full{left:50%!important;top:50%!important;width:0!important;height:0!important;outline:none}
+@media (prefers-reduced-motion:reduce){#tourhole{transition:none}}
 #tourcard{position:fixed;z-index:70;max-width:360px;width:calc(100vw - 32px);background:var(--card);color:var(--ink);border:1px solid var(--line);
 border-radius:12px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
 #tourcard h3{margin:0 0 6px;font-size:16px}#tourcard p{margin:0 0 10px;font-size:14px}
 #tourcard .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 #tourcard .n{font-size:12px;color:var(--mute)}#tourcard label{display:inline-flex;gap:5px;align-items:center;margin:8px 0 0;font-size:12.5px}
-#tourdim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:55}
 """
 
 TOUR_JS = r"""<script>(function(){
-var steps=%(steps)s, page=%(page)s, auto=%(auto)s, i=0, card=null, dim=null, hi=null, off=false;
+var steps=%(steps)s, page=%(page)s, auto=%(auto)s, i=0, card=null, hole=null, hi=null, off=false;
 function post(path,data){try{var b=new URLSearchParams(data);return fetch(path,{method:'POST',body:b,headers:{'Content-Type':'application/x-www-form-urlencoded'}});}catch(e){}}
-function clear(){if(hi){hi.classList.remove('tour-hi');hi=null;}if(dim){dim.remove();dim=null;}}
-function end(){clear();if(card){card.remove();card=null;var p=post('/tour/seen',{page:page});
+function place(){if(!hole)return;if(!hi){hole.className='full';return;}hole.className='';
+  var r=hi.getBoundingClientRect(),p=8;hole.style.left=(r.left-p)+'px';hole.style.top=(r.top-p)+'px';
+  hole.style.width=(r.width+2*p)+'px';hole.style.height=(r.height+2*p)+'px';}
+function clear(){hi=null;}
+function end(){clear();if(hole){hole.remove();hole=null;}removeEventListener('scroll',place,true);removeEventListener('resize',place);
+  if(card){card.remove();card=null;var p=post('/tour/seen',{page:page});
   if(off){Promise.resolve(p).then(function(){return post('/tips',{on:''});}).then(function(){location.reload();});}}}
 function show(k){
   var live=steps.filter(function(s){return !s[0]||document.querySelector(s[0]);});
   if(!live.length)return; steps=live; i=Math.max(0,Math.min(k,steps.length-1)); clear();
   var s=steps[i], el=s[0]?document.querySelector(s[0]):null;
-  if(el){el.scrollIntoView({block:'center',behavior:'instant'});el.classList.add('tour-hi');hi=el;}
-  else{dim=document.createElement('div');dim.id='tourdim';document.body.appendChild(dim);}
+  if(el){el.scrollIntoView({block:'center',behavior:'instant'});hi=el;}
+  if(!hole){hole=document.createElement('div');hole.id='tourhole';document.body.appendChild(hole);
+    addEventListener('scroll',place,true);addEventListener('resize',place);}
+  place();
   if(!card){card=document.createElement('div');card.id='tourcard';card.setAttribute('role','dialog');document.body.appendChild(card);}
   var last=i==steps.length-1;
   card.innerHTML='<h3></h3><p></p><div class="foot"><span class="n">'+(i+1)+' of '+steps.length+'</span><span class="btns" style="margin:0">'
