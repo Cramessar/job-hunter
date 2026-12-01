@@ -11,11 +11,43 @@ It runs on your own computer. Your resume and everything else it learns about yo
 3. **Scores every job two ways:**
    - **Match** (0 to 100): how well the job fits what you're looking for, based on title, skills, pay, location and level.
    - **Fit** (0 to 100): the share of the skills the listing asks for that are on your resume. The skills you're missing are listed, which is useful for deciding what to learn next.
+   - See [How scoring works](#how-scoring-works) for the exact points, or open **How scoring works** in the app.
 4. **Writes a cover letter** for each match, using only experience that's on your resume. With an Anthropic API key, Claude writes it. Without one, a template fills in your own achievements.
 5. **Pre-fills the application** on the company's site: name, email, phone, links, location, resume file, cover letter, the work-authorization answers you set, and your saved answers to custom questions. It works best on Greenhouse, Lever and Ashby forms, which many companies use. It never clicks Submit.
 6. **Remembers your answers to custom questions.** The **Answers** page lists the questions application forms ask most often ("Why do you want to work at ...?", "Are you willing to relocate?", "Years of ... experience?"), with a box to answer each. Answers you type into a pre-filled form are saved there too when you close the window. Similar questions share one answer, and `{company}` and `{title}` in an answer are replaced for each job. An answer that names a specific company is held for you to check before it's used on another company's form.
 7. **Shows which skills to learn next.** The **Skills** page is a heat map of the skills listings ask for that aren't on your resume, by the kind of role you're looking for. Click a skill to see the jobs that want it.
-8. **Tracks your applications.** After you apply, mark jobs as interview, offer or rejected. The **Progress** page shows how many applications got replies, interviews, offers and rejections, lists follow-ups that are due a week after you apply, keeps a list of applications still waiting to hear back (with **Mark rejected**) and a Rejected list (with **Undo**), and moves jobs with no news after 30 days to Ghosted.
+8. **Lets you pick your skills from a checklist.** The **Your skills** page (linked from My profile, the Skills page and every job) shows the skills found on your resume, the skills your matches keep asking for, and about 350 common skills grouped by field (IT, healthcare, finance, sales, trades and more). Tick what you have, type in anything that's missing, and save. See [Choosing your skills](#choosing-your-skills).
+9. **Tracks your applications.** After you apply, mark jobs as interview, offer or rejected. The **Progress** page shows how many applications got replies, interviews, offers and rejections, lists follow-ups that are due a week after you apply, keeps a list of applications still waiting to hear back (with **Mark rejected**) and a Rejected list (with **Undo**), and moves jobs with no news after 30 days to Ghosted.
+
+## How scoring works
+
+Every job gets two scores from 0 to 100. They answer different questions, so they often differ: a job can be exactly the role you want (high Match) and still list tools you don't have (lower Fit). The same explanation, with your own settings filled in, is on the **How scoring works** page in the app.
+
+**Match: is this the kind of job you want?** Points are added up, capped at 100. Jobs under your minimum Match (40 by default, set in My profile) aren't kept.
+
+| What | Points | How |
+|---|---|---|
+| Job title | up to 50 | 50 when one of your job titles appears in the job's title. Otherwise points for the words they share (at least one must be a real word like "support" or "nurse", not just "manager" or "senior"), plus 6 when the role word matches. Under 15 and the job is dropped. |
+| Your skills | up to 30 | 3 points for each skill in your list that the listing mentions. |
+| Location | +5 | Hybrid or on-site jobs in your area. Remote jobs must be open to people in your country. |
+| Pay | +10 or +5 | +10 when the lowest listed pay meets your minimum, +5 when only the top of the range does. Jobs whose top pay is under your minimum are dropped. |
+| Level | +5 to −15 | Senior titles: +5 with 7+ years, −15 with under 4. Junior titles: −5 with 8+ years. −10 when the listing asks for more than 2 years beyond yours. |
+| Easy to apply | +5 | Greenhouse, Lever and Ashby jobs, where pre-fill works best. |
+
+**Fit: how much of the listing does your resume cover?** Job Hunter finds the skills the listing asks for (from the list in `jobhunter/skills.py`, plus your own), then checks which ones are on your resume or in your skills list. Common other wordings count too ("Office 365" for "Microsoft 365"). Fit is the share you have, minus 10 for each warning (the listing asks for more years than you have, or says a degree is required). A listing that names no skills gets 50. 75+ is **Strong**, 55+ **Good**, 35+ **Fair**, and below that **Stretch**.
+
+**Which resume is used.** With more than one resume, each job uses the one that covers the most of the skills the listing asks for (the first one wins a tie). Fit is measured against that resume, the cover letter draws on it, and pre-fill attaches it.
+
+## Choosing your skills
+
+Your skills list drives both scores, so it's worth two minutes to get right. Open **Your skills** (from My profile, the Skills page, or any job page):
+
+1. **Found on your resume**: what the resume reader picked up, already ticked. Untick anything wrong.
+2. **Do you have any of these?**: the skills your job matches ask for most that aren't in your profile, with how many jobs ask. Tick the ones you have; the rest are what to learn next.
+3. **Browse by field**: about 350 common skills grouped by field. Type in the search box to find one fast.
+4. **Your own skills**: anything not in the built-in list. Type more, comma separated.
+
+Click **Save skills**. Jobs waiting for review are scored again straight away. Only tick skills you could talk about in an interview, and add them to your resume too, because employers only see the resume.
 
 ## Where the jobs come from
 

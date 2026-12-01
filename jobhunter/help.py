@@ -65,6 +65,10 @@ TIPS = {
     "Resumes": "Your resumes. Upload a new version whenever you update yours.",
     "Remove": "Removes this resume from your profile. The file stays in my-data/resumes.",
     "Take the tour": "Walks you through this page step by step.",
+    "Save skills": "Saves the ticked skills as your skills list and scores your new jobs again.",
+    "How scoring works": "What goes into the Match and Fit scores, and which resume is used for each job.",
+    "how scoring works": "What goes into the Match and Fit scores, and which resume is used for each job.",
+    "choose from the skills checklist": "Tick your skills from a list instead of typing them.",
 }
 
 # The tour for each page: (where to point, heading, what it does). Steps whose target isn't on the page are skipped.
@@ -125,6 +129,16 @@ TOURS = {
          "those jobs ask for that skill. Click a skill to see the jobs."),
         ('[data-tour="skill-filters"]', "Which jobs to count",
          "Count every job, only good matches, or only recent ones."),
+    ],
+    "pick": [
+        (None, "Your skills",
+         "Tick the skills you have. They decide part of each job's Match score and count toward Fit."),
+        ('[data-tour="pick-resume"]', "Step 1: from your resume",
+         "The resume reader found these. Untick anything it got wrong."),
+        ('[data-tour="pick-asked"]', "Step 2: what your jobs ask for",
+         "Skills your matches list that aren't in your profile. Tick the ones you have."),
+        ('[data-tour="pick-find"]', "Find and save",
+         "Type to find a skill in any field, then click Save skills. Your new matches are scored again."),
     ],
     "answers": [
         (None, "Your answer bank",
