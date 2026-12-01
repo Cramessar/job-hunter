@@ -17,6 +17,8 @@ from . import answers as ab
 from . import config
 from . import help as guide
 from . import insights
+from . import scoring_help
+from . import skillpick
 from . import skills as sk
 from . import sources
 from .letters import draft_letters
@@ -135,7 +137,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
            f'<a href="/skills">Skills</a><a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -264,6 +266,7 @@ Government jobs in that state show even outside your area. Other states post on 
 allow automated searching, so only their federal jobs show.</p></div>
 
 <div class="card"><h2 style="margin-top:0">Your skills</h2>
+<p class="mute" style="margin:0">Easiest: <a href="/skills/pick">choose from the skills checklist</a>. Or type them here.</p>
 <label>Comma separated. Add skills you have that your resume doesn't mention yet.</label>
 <textarea name="skills">{esc(", ".join(sk.display(x) for x in p.get("skills") or []))}</textarea>
 <label>Achievements used in template cover letters (one per line, from your resume)</label>
@@ -528,7 +531,7 @@ If a site can't be read, fill in the details below yourself.</p>
 <div class="btns"><button class="p">Add job</button></div></form></details>"""
     body = (f"{flash_html(flash)}{search_box}<p class='mute'><b>Match</b> = how well the job fits what you're "
             "looking for (title, skills, pay, location). <b>Fit</b> = how many of the listing's skills are on your "
-            f"resume. Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
+            f"resume (<a href='/how'>how scoring works</a>). Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
             f"<section class=\"status\" data-tour=\"tabs\"><h3 class=\"sec\">Job Status</h3><nav>{nav}</nav></section>"
             f"{filt}{''.join(cards)}{add}{STAGE_LIST}")
     return shell("Job Hunter", body, refresh=running)
@@ -628,7 +631,8 @@ def job_page(p, job_id, flash=""):
 <b>Fit {r['fit']}/100 ({esc(r['fit_label'] or '')})</b> <span class="mute">share of this listing's skills that are on your resume</span><br>
 <b>You have:</b> {esc(", ".join(matched) or "none of the skills it lists")}<br>
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
-{('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}</div>
+{('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}
+<br><a href="/how">How scoring works</a> · <a href="/skills/pick">Have a missing skill? Tick it in your skills</a></div>
 {stage_card(r, back)}{company_notes_card(con, r, back)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
@@ -639,6 +643,18 @@ def job_page(p, job_id, flash=""):
 
 
 # --------------------------------------------------------------------------- skills / progress / answers
+
+def skill_pick_page(p, flash=""):
+    from .resume import parse_resume
+    from .store import resume_texts
+    texts = [t for _, t in resume_texts(p)]
+    found = []
+    for t in texts:
+        found += parse_resume(t)["skills"]
+    rows = db().execute("SELECT missing FROM jobs WHERE status != 'skipped'").fetchall()
+    secs = skillpick.sections(p.get("skills") or [], found, " ".join(texts).lower(), skillpick.asked_counts(rows))
+    return shell("Your skills", skillpick.page_body(secs, flash_html(flash)), page="pick")
+
 
 SCOPES = {"active": ("Jobs you haven't skipped", "status != 'skipped'"),
           "good": ("Good matches (Match 60+)", "status != 'skipped' AND score >= 60"),
@@ -666,7 +682,7 @@ def skills_page(p, scope="active", days=0):
             + "</nav>")
     intro = ("<p class='mute'>The skills job listings ask for that aren't on your resume, by the kind of role. "
              "Each cell is the share of that role's jobs asking for the skill; darker means more jobs. Click a "
-             "skill to see those jobs. If you already have a skill, add it in <a href='/settings'>My profile</a>; "
+             "skill to see those jobs. If you already have a skill, tick it in <a href='/skills/pick'>your skills checklist</a>; "
              "if not, the top of this chart is what to learn next.</p>")
     if not rows or not hm["skills"]:
         return shell("Skills", intro + filt + '<p class="mute">No missing skills to show yet. Find some jobs first.</p>')
@@ -868,12 +884,16 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         g = lambda k, d="": q.get(k, [d])[0]
         p = config.load_profile()
-        if u.path == "/setup" or (p is None and u.path in ("/", "/settings")):
+        if u.path == "/setup" or (p is None and u.path in ("/", "/settings", "/how", "/skills/pick")):
             return self._send(setup_page(g("m")))
         if u.path == "/settings":
             return self._send(settings_page(p, g("m")))
         if u.path == "/job":
             return self._send(job_page(p, g("id"), g("m")))
+        if u.path == "/how":
+            return self._send(shell("How scoring works", scoring_help.page_body(p), page="how"))
+        if u.path == "/skills/pick":
+            return self._send(skill_pick_page(p, g("m")))
         if u.path == "/skills":
             try:
                 days = max(0, int(g("days", "0") or 0))
@@ -922,6 +942,8 @@ class Handler(BaseHTTPRequestHandler):
             config.save_profile(p)
             dropped = rescore(p)
             return self._redirect("/settings", "Saved." + (f" Removed {dropped} jobs that no longer fit." if dropped else ""))
+        if self.path == "/skills/pick":
+            return self._save_skill_pick(p, form)
         if self.path == "/usajobs":
             k = p.setdefault("api_keys", {})
             k["usajobs_email"], k["usajobs_key"] = g("usajobs_email").strip(), g("usajobs_key").strip()
@@ -1060,6 +1082,24 @@ class Handler(BaseHTTPRequestHandler):
             msg = "Cover letter rewritten."
         self._redirect(back, msg)
 
+    def _save_skill_pick(self, p, form):
+        if not (form.get("picker") or [""])[0]:
+            return self._redirect("/skills/pick", "Nothing saved. Please try again.")
+        before = [sk.norm(x) for x in p.get("skills") or []]
+        p["skills"] = skillpick.chosen(form.get("skill", []), (form.get("extra") or [""])[0], before)
+        config.save_profile(p)
+        dropped = rescore(p)
+        added = [x for x in p["skills"] if x not in before]
+        removed = [x for x in before if x not in p["skills"]]
+        msg = f"Saved {len(p['skills'])} skills."
+        if added:
+            msg += " Added: " + ", ".join(sk.display(x) for x in added[:12]) + ("…" if len(added) > 12 else "") + "."
+        if removed:
+            msg += " Removed: " + ", ".join(sk.display(x) for x in removed[:12]) + ("…" if len(removed) > 12 else "") + "."
+        msg += " Jobs waiting for review were scored again" + (
+            f", and {dropped} that no longer fit were removed." if dropped else ".")
+        return self._redirect("/skills/pick", msg)
+
     def _add_job(self, p, g):
         url, title, company = g("url").strip(), g("title").strip(), g("company").strip()
         if not url:
@@ -1125,7 +1165,8 @@ class Handler(BaseHTTPRequestHandler):
         config.save_profile(p)
         if first:
             msg = (f"Read your resume: found {len(parsed['skills'])} skills and {len(parsed['titles_found'])} job "
-                   "titles. Check everything below, choose Remote / Hybrid / On-site and your area, then save.")
+                   "titles. Check everything below, choose Remote / Hybrid / On-site and your area, then save. "
+                   "Then open the skills checklist (link in the Your skills box) to tick any skills the reader missed.")
             return self._redirect("/settings", msg)
         dropped = rescore(p)
         msg = (f"Updated {slot['label']} to {os.path.basename(rel)}. Your previous file ({os.path.basename(old)}) "
