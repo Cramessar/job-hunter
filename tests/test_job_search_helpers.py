@@ -9,7 +9,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from jobhunter import config, ghost, learn, people, skills, store, week  # noqa: E402
+from jobhunter import config, fresh, ghost, learn, people, skills, store, week  # noqa: E402
 
 NOW = dt.datetime(2026, 12, 2, 15, 0, tzinfo=dt.timezone.utc)
 ago = lambda days: (NOW - dt.timedelta(days=days)).isoformat()
@@ -160,6 +160,31 @@ class PeopleTests(unittest.TestCase):
         self.assertEqual(len(due), 1)
         con.execute("UPDATE contacts SET thanked_at='2026-12-02'")
         self.assertEqual(people.thank_due(con, dt.date(2026, 12, 2)), [])
+
+
+class FreshnessTests(unittest.TestCase):
+    def test_age_uses_posted_then_found(self):
+        self.assertEqual(fresh.age({"posted": ago(3), "first_seen": ago(1)}, NOW), (3, True))
+        self.assertEqual(fresh.age({"posted": None, "first_seen": ago(1)}, NOW), (1, False))
+        self.assertEqual(fresh.age({"posted": "2026-11-30", "first_seen": None}, NOW)[0], 2)
+
+    def test_score_band_and_apply_now(self):
+        self.assertEqual(fresh.score(0), 100)
+        self.assertEqual(fresh.score(30), 0)
+        self.assertEqual(fresh.band(1)[0], "Fresh")
+        self.assertEqual(fresh.band(5)[0], "Recent")
+        self.assertEqual(fresh.band(10)[0], "Aging")
+        self.assertEqual(fresh.band(20)[0], "Old")
+        self.assertGreater(fresh.apply_now(80, 1), fresh.apply_now(90, 25))
+
+    def test_within_and_choices(self):
+        self.assertTrue(fresh.within({"posted": ago(6)}, 7, NOW))
+        self.assertFalse(fresh.within({"posted": ago(8)}, 7, NOW))
+        self.assertTrue(fresh.within({"posted": ago(80)}, 0, NOW))
+        self.assertEqual(fresh.days_from("14"), 14)
+        self.assertEqual(fresh.days_from("bogus"), fresh.DEFAULT_DAYS)
+        self.assertIn("Posted yesterday", fresh.tag({"posted": ago(1)}, NOW))
+        self.assertIn("Found today", fresh.tag({"posted": None, "first_seen": ago(0)}, NOW))
 
 
 if __name__ == "__main__":

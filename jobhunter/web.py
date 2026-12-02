@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers as ab
 from . import config
+from . import fresh as freshness
 from . import ghost
 from . import learn
 from . import people
@@ -163,7 +164,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{ghost.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -526,7 +527,7 @@ def status_buttons(r, f):
     return [post_btn("/action", dict(f, do="new"), "Move back to New")]
 
 
-def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fresh=False):
+def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fresh=False, age=None):
     con = db()
     insights.mark_ghosted(con)
     counts = {s: con.execute("SELECT COUNT(*) FROM jobs WHERE status=?", (s,)).fetchone()[0] for s in STATUSES}
@@ -545,11 +546,24 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         q += " AND first_seen >= ?"
         args.append(cutoff)
     n_new = con.execute("SELECT COUNT(*) FROM jobs WHERE status='new' AND first_seen >= ?", (cutoff,)).fetchone()[0]
-    q += " ORDER BY " + ("fit DESC, score DESC" if sort == "fit" else "score DESC, fit DESC") + " LIMIT 300"
+    q += " ORDER BY " + ("fit DESC, score DESC" if sort == "fit" else "score DESC, fit DESC") + " LIMIT 1000"
     rows = con.execute(q, args).fetchall()
+    # Posted within: New and Saved show recent posts only (default 7 days, "posted_within_days" in the profile).
+    if age is None:
+        age = freshness.days_from(p.get("posted_within_days"), freshness.DEFAULT_DAYS)
+    use_age = status in ("new", "saved")
+    older = 0
+    if use_age:
+        kept = [r for r in rows if freshness.within(r, age)]
+        older, rows = len(rows) - len(kept), kept
+    days_of = lambda r: freshness.age(r)[0]
+    if sort == "fresh":
+        rows = sorted(rows, key=lambda r: (days_of(r) if days_of(r) is not None else 999, -r["score"]))
+    elif sort == "now":
+        rows = sorted(rows, key=lambda r: (freshness.apply_now(r["score"], days_of(r)), r["score"]), reverse=True)
     link = lambda **kw: "/?" + urllib.parse.urlencode({k: v for k, v in dict(
-        dict(s=status, wp=wp, fit=min_fit or "", sort=sort if sort == "fit" else "", miss=miss,
-             new="1" if fresh else ""), **kw).items() if v})
+        dict(s=status, wp=wp, fit=min_fit or "", sort=sort if sort != "match" else "", miss=miss,
+             new="1" if fresh else "", age=str(age)), **kw).items() if v})
     nav = "".join(f'<a class="{"on" if s == status else ""}" href="{link(s=s)}">{status_label(s)} ({counts[s]})</a>'
                   for s in STATUSES)
     filt = ('<div class="filters" data-tour="filters"><section><h3 class="sec">Workplace Setup</h3><nav>'
@@ -560,8 +574,14 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
                       for v, lab in ((0, "Any"), (35, "Fair+"), (55, "Good+"), (75, "Strong")))
             + '<span class="lab">Sort by:</span>'
             + "".join(f'<a class="{"on" if k == sort else ""}" href="{link(sort=k)}">{lab}</a>'
-                      for k, lab in (("match", "Match"), ("fit", "Fit")))
+                      for k, lab in (("match", "Match"), ("fit", "Fit"), ("fresh", "Freshest"), ("now", "Apply now")))
             + "</nav></section></div>")
+    if use_age:
+        filt = ('<section data-tour="posted-within"><h3 class="sec">Posted within</h3><nav>'
+                + "".join(f'<a class="{"on" if d == age else ""}" href="{link(age=str(d))}">{lab}</a>'
+                          for d, lab in freshness.CHOICES)
+                + (f'<span class="lab">{older} older job{"s" if older != 1 else ""} hidden</span>' if older else "")
+                + f'</nav><p class="mute">{freshness.HELP}</p></section>' + filt)
     if miss:
         filt += (f'<p class="mute">Showing jobs that ask for <b>{esc(sk.display(miss))}</b>, which isn\'t on your '
                  f'resume. <a href="{link(miss="")}">Show all</a></p>')
@@ -590,12 +610,12 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
         cards.append(f"""<div class="card" data-tour="card"><div class="row"><div>
-<div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{gpill}</div>
+<div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{freshness.tag(r)}{gpill}</div>
 <div class="mute">{esc(r['company'])} · {esc(r['location'] or '')}{' · ' + sal if sal else ''} · {esc(r['source'])}</div>
 <div class="why">{esc(r['reasons'] or '')}</div>
 {f'<div class="why">{track_line(r)}</div>' if r['applied_at'] or r['interview_at'] else ''}
 {f'<div class="why">Missing: {esc(", ".join(sk.display(m) for m in missing[:8]))}</div>' if missing else ''}</div>
-<span class="score tip-r" tabindex="0" data-tip="Match: how well the job fits what you're looking for (title, skills, pay, location). Fit: how much of the listing's skill list is on your resume.">Match {r['score']} · Fit {r['fit']}</span></div>
+<span class="score tip-r" tabindex="0" data-tip="Match: how well the job fits what you're looking for (title, skills, pay, location). Fit: how much of the listing's skill list is on your resume.">Match {r['score']} · Fit {r['fit']}{f' · <span class="an">Apply now {freshness.apply_now(r["score"], days_of(r))}</span>' if sort in ("fresh", "now") else ''}</span></div>
 <div class="btns" data-tour="card-actions">{''.join(acts)}</div></div>""")
     if not cards:
         cards.append('<p class="mute">Nothing here yet. Click <b>Search for new jobs</b>.</p>' if status == "new"
@@ -1125,7 +1145,8 @@ class Handler(BaseHTTPRequestHandler):
                 mf = 0
             wp = g("wp") if g("wp") in ("remote", "hybrid", "onsite") else ""
             return self._send(list_page(p, s if s in STATUSES else "new", wp, mf,
-                                        "fit" if g("sort") == "fit" else "match", g("m"), g("miss"), g("new") == "1"))
+                                        g("sort") if g("sort") in ("fit", "fresh", "now") else "match", g("m"), g("miss"),
+                                        g("new") == "1", freshness.days_from(g("age"), None) if g("age") else None))
         self._send("Not found", 404)
 
     def do_POST(self):
