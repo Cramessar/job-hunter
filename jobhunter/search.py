@@ -1,5 +1,5 @@
 """One full search: fetch listings, keep the ones that fit, draft cover letters for the best."""
-from . import sources
+from . import config, sources, week
 from .letters import draft_letters
 from .store import db, save_matches
 
@@ -19,4 +19,5 @@ def run_search(profile, log=print, letters=20):
         log(f"Drafted {n} cover letters" + (f" ({by_claude} by Claude)." if by_claude else "."))
     total = db().execute("SELECT COUNT(*) FROM jobs WHERE status='new'").fetchone()[0]
     log(f"{total} matches are waiting for your review.")
+    week.save_run(config.path("last_search.json"), added=added, waiting=total)
     return added

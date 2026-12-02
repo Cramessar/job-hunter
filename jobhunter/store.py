@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 from . import config
+from . import people
 from .matching import gap_analysis, pick_resume, resume_low, score_job
 from .resume import extract_text
 
@@ -18,7 +19,11 @@ def status_label(s):
     return STATUS_LABELS.get(s, (s or "").title())
 # Columns added after the first release; db() adds them to older databases.
 LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at": "TEXT", "closed_at": "TEXT",
-                 "interview_stage": "TEXT", "next_interview": "TEXT", "interview_notes": "TEXT"}
+                 "interview_stage": "TEXT", "next_interview": "TEXT", "interview_notes": "TEXT",
+                 # ghost job rating: the last search that still found the job, and how often it was reposted
+                 "last_seen": "TEXT", "repost_count": "INTEGER",
+                 # add to calendar
+                 "next_interview_time": "TEXT", "interview_minutes": "INTEGER"}
 # Rounds of interviews, in order. A job marked "interview" starts at Interview 1.
 INTERVIEW_STAGES = ["Phone screen", "Interview 1", "Interview 2", "Interview 3", "Final round"]
 
@@ -75,6 +80,7 @@ def db():
     con.execute("""CREATE TABLE IF NOT EXISTS company_notes (
         id INTEGER PRIMARY KEY AUTOINCREMENT, company_key TEXT, company TEXT, created TEXT,
         stage TEXT, job_id TEXT, note TEXT)""")
+    people.setup(con)    # contacts and referrals, per company
     return con
 
 
@@ -136,14 +142,15 @@ def set_status(con, job_id, status, now=None):
     con.commit()
 
 
-def set_interview(con, job_id, stage, next_date=None, notes=None, now=None):
-    """Save the interview round and, when given, the next interview date (YYYY-MM-DD or "") and notes.
-    Leave next_date and notes as None to change only the round."""
+def set_interview(con, job_id, stage, next_date=None, notes=None, now=None, time=None, minutes=None):
+    """Save the interview round and, when given, the next interview date (YYYY-MM-DD or ""), time (HH:MM or ""),
+    length in minutes, and notes. Leave next_date and notes as None to change only the round."""
     now = now or dt.datetime.now(dt.timezone.utc).isoformat()
     con.execute("UPDATE jobs SET interview_stage=?, updated=? WHERE id=?", (stage or None, now, job_id))
     if next_date is not None or notes is not None:
-        con.execute("UPDATE jobs SET next_interview=?, interview_notes=? WHERE id=?",
-                    (next_date or None, notes or None, job_id))
+        con.execute("UPDATE jobs SET next_interview=?, interview_notes=?, next_interview_time=?, interview_minutes=? "
+                    "WHERE id=?", (next_date or None, notes or None, people.clean_time(time or "") or None,
+                                   minutes or None, job_id))
     con.commit()
 
 
@@ -184,17 +191,21 @@ def save_matches(jobs, profile):
     threshold = int(s.get("min_match") or 40)
     max_age = int(s.get("max_age_days") or 30)
     con = db()
-    seen = {dedupe_key(r["company"], r["title"]) for r in con.execute("SELECT company, title FROM jobs")}
+    known = {dedupe_key(r["company"], r["title"]): r
+             for r in con.execute("SELECT id, company, title, posted FROM jobs")}
+    seen = set(known)
     now = dt.datetime.now(dt.timezone.utc)
     added = 0
     for j in jobs:
+        k = dedupe_key(j["company"], j["title"])
+        if k in known and j.get("source") != "manual":
+            note_sighting(con, known[k], j, now)
         if j.get("posted"):
             try:
                 if (now - dt.datetime.fromisoformat(j["posted"])).days > max_age:
                     continue
             except (ValueError, TypeError):
                 pass
-        k = dedupe_key(j["company"], j["title"])
         if k in seen:
             continue
         a = analyze(j, profile, resumes, rlow)
@@ -204,14 +215,36 @@ def save_matches(jobs, profile):
         score, reasons, ridx, g = a
         con.execute("""INSERT OR IGNORE INTO jobs (id, source, title, company, location, workplace, url, apply_url,
             description, posted, salary_min, salary_max, score, fit, fit_label, matched, missing, flags, reasons,
-            resume, status, first_seen, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?)""",
+            resume, status, first_seen, updated, last_seen)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?)""",
                     (j["id"], j["source"], j["title"], j["company"], j["location"], j["workplace"], j["url"],
                      j["apply_url"], j["description"], j["posted"], j["salary_min"], j["salary_max"], score,
                      g["fit"], g["label"], json.dumps(g["matched"]), json.dumps(g["missing"]),
-                     json.dumps(g["flags"]), "; ".join(reasons), ridx, now.isoformat(), now.isoformat()))
+                     json.dumps(g["flags"]), "; ".join(reasons), ridx, now.isoformat(), now.isoformat(),
+                     now.isoformat()))
         added += 1
     con.commit()
     return added
+
+
+def _when(iso):
+    try:
+        d = dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def note_sighting(con, known, j, now):
+    """A search found a job we already have: remember it's still listed, and count a repost when the same company
+    and title come back with a posted date more than a week newer. Both feed the ghost job rating."""
+    con.execute("UPDATE jobs SET last_seen=? WHERE id=?", (now.isoformat(), known["id"]))
+    new_p, old_p = _when(j.get("posted")), _when(known["posted"])
+    if new_p and old_p and (new_p - old_p).days > 7:
+        con.execute("UPDATE jobs SET posted=?, repost_count=COALESCE(repost_count,0)+1 WHERE id=?",
+                    (j["posted"], known["id"]))
+    elif new_p and not old_p:
+        con.execute("UPDATE jobs SET posted=? WHERE id=?", (j["posted"], known["id"]))
 
 
 def rescore(profile):
