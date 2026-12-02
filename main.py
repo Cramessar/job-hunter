@@ -8,6 +8,7 @@ Usage
   python main.py setup <resume>  read a resume from the command line instead of the web page
   python main.py find            search for new jobs now (no web page)
   python main.py run             search, then open the app
+  python main.py morning         search quietly, logging to my-data/morning.log (what Morning search runs)
   python main.py rescore         re-check unreviewed jobs after editing your profile
   python main.py fill <job_id>   open one application in a browser and pre-fill it
   python main.py export [file]   save every job to a CSV file (opens in Excel / Google Sheets)
@@ -71,6 +72,21 @@ def cmd_export(out=None):
     print(f"Wrote {len(rows)} jobs to {out}")
 
 
+def cmd_morning(p):
+    """The daily search Morning search runs: same as `find`, with its output in my-data/morning.log."""
+    import datetime as dt
+    from jobhunter import week
+    from jobhunter.search import run_search
+    with open(config.path("morning.log"), "a", encoding="utf-8") as log:
+        sys.stdout = sys.stderr = log
+        print(f"\n===== {dt.datetime.now().isoformat(timespec='seconds')}  morning search =====")
+        try:
+            run_search(p)
+        except Exception as e:
+            print(f"Search failed: {e}")
+            week.save_run(config.path("last_search.json"), error=str(e)[:300])
+
+
 def main(argv):
     args = list(argv[1:])
     if "--home" in args:
@@ -78,7 +94,7 @@ def main(argv):
         config.set_home(args[i + 1])
         del args[i:i + 2]
     cmd = args[0] if args else "serve"
-    if cmd in ("serve", "run", "find", "rescore", "fill", "export"):
+    if cmd in ("serve", "run", "find", "rescore", "fill", "export", "morning"):
         if cmd != "serve":
             p = need_profile()
     if cmd == "serve":
@@ -92,6 +108,8 @@ def main(argv):
         if cmd == "run":
             from jobhunter.web import serve
             serve()
+    elif cmd == "morning":
+        cmd_morning(p)
     elif cmd == "rescore":
         from jobhunter.store import rescore
         print(f"Removed {rescore(p)} jobs that no longer fit.")

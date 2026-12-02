@@ -15,6 +15,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers as ab
 from . import config
+from . import ghost
+from . import learn
+from . import people
+from . import week
 from . import help as guide
 from . import insights
 from . import payrange
@@ -26,7 +30,7 @@ from . import sources
 from .letters import draft_letters
 from .resume import US_STATES, extract_text, parse_resume
 from .search import run_search
-from .store import (INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, status_label, add_company_note, add_manual, clean_stage,
+from .store import (company_key, INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, status_label, add_company_note, add_manual, clean_stage,
                     company_notes, count_company_notes, db, delete_company_note, next_stage, prev_stage, rescore,
                     salary_str, set_interview, set_status)
 
@@ -140,7 +144,7 @@ window.addEventListener('load',function(){setTimeout(tick,4000);});})();</script
 # so it works with the keyboard (Enter or Space) and without JavaScript; the script only closes it when you
 # click elsewhere or press Escape.
 SKILLS_MENU = ('<details class="navmenu" data-tour="skills-menu"><summary>Skills</summary><div class="menu">'
-               '<a href="/skills"><b>Skills heat map</b><small>What job listings ask for that you don\'t have yet</small></a>'
+               '<a href="/skills"><b>Skills heat map and study plan</b><small>What job listings ask for, and free courses and certifications for it</small></a>'
                '<a href="/skills/pick"><b>My skills checklist</b><small>Tick the skills you have; they drive Match and Fit</small></a>'
                '</div></details>')
 
@@ -159,7 +163,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{ghost.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -502,15 +506,15 @@ def status_buttons(r, f):
         acts = [post_btn("/action", dict(f, do="interview"), "Got an interview", True)]
         if not r["followed_up_at"]:
             acts.append(post_btn("/action", dict(f, do="followed"), "I followed up"))
-        return acts + [company_notes_link(r), post_btn("/action", dict(f, do="rejected"), "Mark rejected"), turn_down_btn(f)]
+        return acts + [company_notes_link(r), people.link(db(), r), post_btn("/action", dict(f, do="rejected"), "Mark rejected"), turn_down_btn(f)]
     if st == "interview":
         return [post_btn("/action", dict(f, do="nextround"), "Next round", True),
                 post_btn("/action", dict(f, do="prevround"), "Back a round"), stage_quick(r, f.get("back", "/")),
-                company_notes_link(r),
+                people.calendar_buttons(r), company_notes_link(r), people.link(db(), r),
                 post_btn("/action", dict(f, do="offer"), "Got an offer"),
                 post_btn("/action", dict(f, do="rejected"), "Mark rejected"), turn_down_btn(f)]
     if st == "offer":
-        return [company_notes_link(r), turn_down_btn(f), post_btn("/action", dict(f, do="new"), "Move back to New")]
+        return [company_notes_link(r), people.link(db(), r), turn_down_btn(f), post_btn("/action", dict(f, do="new"), "Move back to New")]
     if st == "declined":
         return [company_notes_link(r), post_btn("/action", dict(f, do="applied"), "Undo: back to Applied")]
     if st == "ghosted":
@@ -522,7 +526,7 @@ def status_buttons(r, f):
     return [post_btn("/action", dict(f, do="new"), "Move back to New")]
 
 
-def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss=""):
+def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fresh=False):
     con = db()
     insights.mark_ghosted(con)
     counts = {s: con.execute("SELECT COUNT(*) FROM jobs WHERE status=?", (s,)).fetchone()[0] for s in STATUSES}
@@ -536,10 +540,16 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss=""):
     if miss:
         q += " AND missing LIKE ?"
         args.append('%' + json.dumps(miss) + '%')
+    cutoff = week.new_cutoff()
+    if fresh:
+        q += " AND first_seen >= ?"
+        args.append(cutoff)
+    n_new = con.execute("SELECT COUNT(*) FROM jobs WHERE status='new' AND first_seen >= ?", (cutoff,)).fetchone()[0]
     q += " ORDER BY " + ("fit DESC, score DESC" if sort == "fit" else "score DESC, fit DESC") + " LIMIT 300"
     rows = con.execute(q, args).fetchall()
     link = lambda **kw: "/?" + urllib.parse.urlencode({k: v for k, v in dict(
-        dict(s=status, wp=wp, fit=min_fit or "", sort=sort if sort == "fit" else "", miss=miss), **kw).items() if v})
+        dict(s=status, wp=wp, fit=min_fit or "", sort=sort if sort == "fit" else "", miss=miss,
+             new="1" if fresh else ""), **kw).items() if v})
     nav = "".join(f'<a class="{"on" if s == status else ""}" href="{link(s=s)}">{status_label(s)} ({counts[s]})</a>'
                   for s in STATUSES)
     filt = ('<div class="filters" data-tour="filters"><section><h3 class="sec">Workplace Setup</h3><nav>'
@@ -555,6 +565,8 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss=""):
     if miss:
         filt += (f'<p class="mute">Showing jobs that ask for <b>{esc(sk.display(miss))}</b>, which isn\'t on your '
                  f'resume. <a href="{link(miss="")}">Show all</a></p>')
+    if fresh:
+        filt += f'<p class="mute">Showing only jobs found in the last 24 hours. <a href="{link(new="")}">Show all</a></p>'
     back = link()
     cards = []
     for r in rows:
@@ -569,12 +581,16 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss=""):
             acts.append(post_btn("/action", dict(f, do="skipped"), "Skip"))
         else:
             acts += status_buttons(r, f)
+        if status in ("new", "saved"):
+            acts.append(people.link(con, r))
         acts.append(remove_btn(r, f))
         sal = salary_str(r)
+        newtag = '<span class="newbadge" title="Found in the last 24 hours">New</span>' if week.is_new(r["first_seen"]) else ""
+        gpill = ghost.pill(ghost.rate(r)) if status in ("new", "saved", "applied", "ghosted") else ""
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
         cards.append(f"""<div class="card" data-tour="card"><div class="row"><div>
-<div class="t"><a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span></div>
+<div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{gpill}</div>
 <div class="mute">{esc(r['company'])} · {esc(r['location'] or '')}{' · ' + sal if sal else ''} · {esc(r['source'])}</div>
 <div class="why">{esc(r['reasons'] or '')}</div>
 {f'<div class="why">{track_line(r)}</div>' if r['applied_at'] or r['interview_at'] else ''}
@@ -601,12 +617,37 @@ If a site can't be read, fill in the details below yourself.</p>
 <div><label>Location</label><input type="text" name="location"></div></div>
 <label>Job description (it improves the Fit rating and cover letter)</label><textarea name="description"></textarea></details>
 <div class="btns"><button class="p">Add job</button></div></form></details>"""
-    body = (f"{flash_html(flash)}{search_box}<p class='mute'><b>Match</b> = how well the job fits what you're "
+    body = (f"{flash_html(flash)}{search_box}{top_box(p, con, n_new, back)}<p class='mute'><b>Match</b> = how well the job fits what you're "
             "looking for (title, skills, pay, location). <b>Fit</b> = how many of the listing's skills are on your "
             f"resume (<a href='/how'>how scoring works</a>). Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
             f"<section class=\"status\" data-tour=\"tabs\"><h3 class=\"sec\">Job Status</h3><nav>{nav}</nav></section>"
             f"{filt}{''.join(cards)}{add}{STAGE_LIST}")
     return shell("Job Hunter", body, refresh=running)
+
+
+_SCHED = {"at": 0.0, "value": None}
+
+
+def morning_time():
+    """The morning search time from Windows Task Scheduler, checked at most once a minute."""
+    import time
+    if time.time() - _SCHED["at"] > 60:
+        _SCHED.update(at=time.time(), value=week.scheduled_time())
+    return _SCHED["value"]
+
+
+def morning_args():
+    """What the daily task runs: main.py morning, for this person's data folder."""
+    return [os.path.join(config.APP_DIR, "main.py"), "--home", config.home(), "morning"]
+
+
+def top_box(p, con, n_new, back):
+    """Top of the Jobs page: new since yesterday, the weekly goal, and the morning search switch."""
+    sched = morning_time()
+    applied = [r[0] for r in con.execute("SELECT applied_at FROM jobs WHERE applied_at IS NOT NULL")]
+    cron = "" if os.name == "nt" else week.cron_line(morning_args(), config.APP_DIR, "07:00")
+    return (week.new_line(n_new, "/?s=new&new=1", week.last_run(config.path("last_search.json")), sched)
+            + week.goal_card(applied, week.goal(p), back) + week.morning_form(sched, cron))
 
 
 STAGE_LIST = ('<datalist id="stages">' + "".join(f'<option value="{esc(x)}">' for x in STAGE_SUGGESTIONS)
@@ -675,9 +716,17 @@ def stage_card(r, back):
             f'<label>Round</label><input type="text" name="stage" list="stages" maxlength="40" '
             f'value="{esc(cur)}" placeholder="e.g. Interview 2">'
             f'<label>Next interview</label><input type="date" name="next" value="{esc(r["next_interview"] or "")}">'
+            f'<div class="grid"><div><label>Time</label><input type="time" name="ntime" '
+            f'value="{esc(people.clean_time(r["next_interview_time"] or ""))}"></div>'
+            f'<div><label>Length</label><select name="mins">'
+            + "".join(f'<option value="{m}"{" selected" if str(m) == str(r["interview_minutes"] or 60) else ""}>{m} min</option>'
+                      for m in (15, 30, 45, 60, 90, 120, 180, 240))
+            + f'</select></div></div>'
             f'<label>Notes (who you met, what they asked, what to prepare)</label>'
             f'<textarea name="notes">{esc(r["interview_notes"] or "")}</textarea>'
-            f'<div class="btns"><button class="p">Save</button></div></form></div>')
+            f'<div class="btns"><button class="p">Save</button>{people.calendar_buttons(r)}'
+            f'<span class="mute" style="align-self:center">Save first, then Add to calendar. No time = an all-day event.</span>'
+            f'</div></form></div>')
 
 
 def job_page(p, job_id, flash=""):
@@ -705,7 +754,7 @@ def job_page(p, job_id, flash=""):
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}
 <br><a href="/how">How scoring works</a> · <a href="/skills/pick">Have a missing skill? Tick it in your skills</a></div>
-{stage_card(r, back)}{company_notes_card(con, r, back)}{STAGE_LIST}
+{stage_card(r, back)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{ghost.card(ghost.rate(r))}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -736,10 +785,40 @@ SCOPES = {"active": ("Jobs you haven't skipped", "status != 'skipped'"),
           "all": ("Every job found", "1=1")}
 
 
-def skills_page(p, scope="active", days=0):
+def learn_mark(p, skill, mark):
+    """Learning / Done marks for the study plan, saved in learning.json. Done ticks the skill in your skills
+    checklist (so it counts for Match and Fit); undoing Done takes it back off."""
+    skill = sk.norm(skill)
+    if not skill or skill not in sk.ALL_TERMS:
+        return "Unknown skill."
+    path = config.path("learning.json")
+    marks = learn.load_marks(path)
+    old = marks.get(skill)
+    if mark in ("learning", "done"):
+        marks[skill] = mark
+    else:
+        marks.pop(skill, None)
+    learn.save_marks(path, marks)
+    skills = [sk.norm(x) for x in p.get("skills") or []]
+    if mark == "done":
+        if skill not in skills:
+            p["skills"] = skills + [skill]
+            config.save_profile(p)
+            rescore(p)
+        return (f"Marked {sk.display(skill)} as done. It's ticked in your skills checklist and now counts toward "
+                "Match and Fit. Add it to your resume too.")
+    if old == "done" and skill in skills:
+        p["skills"] = [x for x in skills if x != skill]
+        config.save_profile(p)
+        rescore(p)
+        return f"Took {sk.display(skill)} back off your skills."
+    return f"Marked {sk.display(skill)} as learning." if mark == "learning" else f"Stopped tracking {sk.display(skill)}."
+
+
+def skills_page(p, scope="active", days=0, flash=""):
     con = db()
     label, where = SCOPES.get(scope, SCOPES["active"])
-    q, args = f"SELECT title, missing FROM jobs WHERE {where}", []
+    q, args = f"SELECT title, missing, matched, flags, fit FROM jobs WHERE {where}", []
     if days:
         q += " AND first_seen >= ?"
         args.append((dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat())
@@ -758,9 +837,11 @@ def skills_page(p, scope="active", days=0):
     intro = ("<p class='mute'>The skills job listings ask for that aren't on your resume, by the kind of role. "
              "Each cell is the share of that role's jobs asking for the skill; darker means more jobs. Click a "
              "skill to see those jobs. If you already have a skill, tick it in <a href='/skills/pick'>your skills checklist</a>; "
-             "if not, the top of this chart is what to learn next.</p>")
+             "if not, the top of this chart is what to learn next. The <a href='#study'><b>study plan</b></a> below lists "
+             "free courses and certifications for each one.</p>")
     if not rows or not hm["skills"]:
-        return shell("Skills heat map", intro + filt + '<p class="mute">No missing skills to show yet. Find some jobs first.</p>')
+        return shell("Skills heat map", flash_html(flash) + intro + filt
+                     + '<p class="mute">No missing skills to show yet. Find some jobs first.</p>')
     head = ('<tr><th class="role">Role (jobs)</th>'
             + "".join(f'<th class="sk"><a href="/?s=new&miss={urllib.parse.quote(sname)}">{esc(sk.display(sname))}</a>'
                       f' ({n})</th>' for sname, n in hm["skills"]) + "</tr>")
@@ -779,9 +860,12 @@ def skills_page(p, scope="active", days=0):
         body_rows.append(f'<tr><th class="role">{esc(role)} ({n})</th>{"".join(tds)}</tr>')
     table = f'<div class="card scroll" data-tour="heat"><table class="heat">{head}{"".join(body_rows)}</table></div>'
     top = ", ".join(f"{sk.display(sname)} ({n} jobs)" for sname, n in hm["skills"][:3])
-    return shell("Skills heat map", f"{intro}{filt}<p><b>Missing most often:</b> {esc(top)}</p>{table}"
+    gaps = [{"matched": json.loads(r["matched"] or "[]"), "missing": json.loads(r["missing"] or "[]"),
+             "flags": json.loads(r["flags"] or "[]"), "fit": r["fit"] or 0} for r in rows]
+    study = learn.section(gaps, sk.display, learn.load_marks(config.path("learning.json")), link() + "#study", len(rows))
+    return shell("Skills heat map", f"{flash_html(flash)}{intro}{filt}<p><b>Missing most often:</b> {esc(top)}</p>{table}"
                  f"<p class='mute'>Based on {len(rows)} jobs. Roles come from the job titles in your profile; "
-                 "jobs that don't fit one are under Other.</p>")
+                 f"jobs that don't fit one are under Other.</p>{study}")
 
 
 def progress_page(p, flash=""):
@@ -830,7 +914,7 @@ def progress_page(p, flash=""):
                            f'{esc(r["title"])}</a></div><div class="mute">{esc(r["company"])} · '
                            f'{esc(stage_text(r))}</div></div><div class="btns">'
                            f'{act(r, "nextround", "Next round", True)}{act(r, "prevround", "Back a round")}'
-                           f'{stage_quick(r, "/progress")}{act(r, "offer", "Got an offer")}'
+                           f'{stage_quick(r, "/progress")}{people.calendar_buttons(r)}{act(r, "offer", "Got an offer")}'
                            f'{act(r, "rejected", "Mark rejected")}{turn_down_btn({"id": r["id"], "back": "/progress"})}</div></div>'
                            for r in interviewing) or '<p class="mute">No interviews yet.</p>'))
     rejected = con.execute("SELECT * FROM jobs WHERE status='rejected' ORDER BY closed_at DESC").fetchall()
@@ -855,7 +939,10 @@ def progress_page(p, flash=""):
                          f' · turned down {when(r["closed_at"])}</div></div><div class="btns">'
                          f'{company_notes_link(r)}{act(r, "applied", "Undo")}</div></div>'
                          for r in declined) or '<p class="mute">Nothing turned down yet.</p>'))
-    body = f"""{flash_html(flash)}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
+    applied_dates = [x[0] for x in con.execute("SELECT applied_at FROM jobs WHERE applied_at IS NOT NULL")]
+    goal = week.goal_card(applied_dates, week.goal(p), "/progress")
+    thanks = people.thanks_html(people.thank_due(con))
+    body = f"""{flash_html(flash)}{goal}{thanks}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
 <p class="mute">Waiting to hear back: {fn["waiting"]} · Rejected: {fn["rejected"]} · Turned down: {fn["declined"]} · No reply after {insights.GHOST_DAYS} days: {fn["ghosted"]}.
 Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up move to <a href="/?s=ghosted">Ghosted</a> on their own.</p></div>
 <h2 data-tour="followups">Follow-ups due ({len(due)})</h2>
@@ -1004,7 +1091,26 @@ class Handler(BaseHTTPRequestHandler):
                 days = max(0, int(g("days", "0") or 0))
             except ValueError:
                 days = 0
-            return self._send(skills_page(p, g("scope", "active") if g("scope") in SCOPES else "active", days))
+            return self._send(skills_page(p, g("scope", "active") if g("scope") in SCOPES else "active", days, g("m")))
+        if u.path == "/ghost":
+            counts = {}
+            for r in db().execute("SELECT * FROM jobs WHERE status IN ('new','saved','applied')").fetchall():
+                b = ghost.rate(r)["band"]
+                counts[b] = counts.get(b, 0) + 1
+            return self._send(shell("Ghost job rating", ghost.how_body(counts), page="ghost"))
+        if u.path == "/ics":
+            r = db().execute("SELECT * FROM jobs WHERE id=?", (g("id"),)).fetchone()
+            text = people.ics(r) if r else None
+            if not text:
+                return self._send(shell("No interview date", "<p>Set the next interview date on the job page first. "
+                                        "<a href='/progress'>Back</a></p>", page="ghost"), 404)
+            data = text.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{people.ics_filename(r)}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if u.path == "/progress":
             return self._send(progress_page(p, g("m")))
         if u.path == "/usajobs":
@@ -1019,7 +1125,7 @@ class Handler(BaseHTTPRequestHandler):
                 mf = 0
             wp = g("wp") if g("wp") in ("remote", "hybrid", "onsite") else ""
             return self._send(list_page(p, s if s in STATUSES else "new", wp, mf,
-                                        "fit" if g("sort") == "fit" else "match", g("m"), g("miss")))
+                                        "fit" if g("sort") == "fit" else "match", g("m"), g("miss"), g("new") == "1"))
         self._send("Not found", 404)
 
     def do_POST(self):
@@ -1093,6 +1199,54 @@ class Handler(BaseHTTPRequestHandler):
                                   if started else "A search is already running.")
         if self.path == "/add":
             return self._add_job(p, g)
+        back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
+        if self.path == "/goal":
+            try:
+                n = week.set_goal(p, int(g("goal") or 0), config.save_profile)
+                msg = f"Weekly goal set to {n} applications."
+            except ValueError:
+                msg = "Type a number from 1 to 100."
+            return self._redirect(back + "#goal", msg)
+        if self.path == "/morning":
+            try:
+                if g("off"):
+                    ok, msg = week.unschedule()
+                else:
+                    ok, msg = week.schedule(morning_args(), config.APP_DIR, people.clean_time(g("time")) or "07:00",
+                                            config.home())
+            except (OSError, subprocess.SubprocessError) as e:
+                msg = f"Couldn't change the morning search: {e}"
+            _SCHED["at"] = 0.0
+            return self._redirect("/", msg)
+        if self.path == "/learn/mark":
+            return self._redirect(back, learn_mark(p, g("skill"), g("mark")))
+        if self.path == "/learn/check":
+            bad = learn.check_links()
+            return self._redirect("/skills#study", "All study links opened fine." if not bad else
+                                  f"{len(bad)} link{'s' if len(bad) != 1 else ''} didn't open: "
+                                  + "; ".join(f"{n} ({c})" for n, _, c in bad[:8])
+                                  + ". They may be down for a moment; if not, please open an issue on GitHub.")
+        if self.path in ("/contact/add", "/contact/touch", "/contact/delete"):
+            con = db()
+            r = con.execute("SELECT company FROM jobs WHERE id=?", (g("id"),)).fetchone()
+            if not r:
+                return self._redirect(back, "Couldn't find that job.")
+            key = company_key(r["company"])
+            now = dt.datetime.now(dt.timezone.utc).isoformat()
+            if self.path == "/contact/add":
+                msg = people.add(con, key, r["company"], g("id"), {k: v[0] for k, v in form.items()}, now)
+            elif self.path == "/contact/delete":
+                con.execute("DELETE FROM contacts WHERE id=? AND company_key=?", (g("cid"), key))
+                con.commit()
+                msg = "Contact deleted."
+            else:
+                col = "thanked_at" if g("what") == "thanks" else "last_contact"
+                today = dt.date.today().isoformat()
+                con.execute(f"UPDATE contacts SET {col}=?, last_contact=? WHERE id=? AND company_key=?",
+                            (today, today, g("cid"), key))
+                con.commit()
+                msg = "Noted your thank-you note." if col == "thanked_at" else "Noted that you reached out today."
+            return self._redirect(back, msg)
         if self.path in ("/answers/save", "/answers/delete"):
             # One form holds every answer, so save them all (a Delete click keeps your other edits too).
             bank = ab.load()
@@ -1146,7 +1300,8 @@ class Handler(BaseHTTPRequestHandler):
             if stage and row["status"] != "interview":
                 set_status(con, jid, "interview", now)
             if full:
-                set_interview(con, jid, stage, nxt, g("notes").strip(), now)
+                set_interview(con, jid, stage, nxt, g("notes").strip(), now, g("ntime"),
+                              int(g("mins")) if g("mins").isdigit() else None)
                 return self._redirect(back, "Interview details saved.")
             set_interview(con, jid, stage, now=now)
             return self._redirect(back, f"Set the round to {stage}." if stage else "Cleared the round.")
@@ -1169,7 +1324,7 @@ class Handler(BaseHTTPRequestHandler):
                     stage = next_stage(cur) if action == "nextround" else prev_stage(cur)
                 con.execute("UPDATE jobs SET interview_stage=?, updated=? WHERE id=?", (stage, now, jid))
                 if action == "nextround":   # the old date belonged to the round you just finished
-                    con.execute("UPDATE jobs SET next_interview=NULL WHERE id=?", (jid,))
+                    con.execute("UPDATE jobs SET next_interview=NULL, next_interview_time=NULL WHERE id=?", (jid,))
                 con.commit()
                 msg = (f"Moved {row['company']} to {stage}. Add the date on the job page." if action == "nextround"
                        else f"Moved {row['company']} back to {stage}.")

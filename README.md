@@ -149,6 +149,16 @@ python main.py --home "C:\Users\alex\JobHunter"
 
 or set the `JOBHUNTER_HOME` environment variable.
 
+## Staying on track
+
+- **New since yesterday.** Jobs found in the last 24 hours have a **New** tag, and the top of the Jobs page says how many there are (click it to see only those).
+- **Morning search.** On Windows, the **Morning search** box on the Jobs page sets up a scheduled task that runs `python main.py morning` every day at the time you pick. It searches quietly in the background, even when the app is closed, and logs to `my-data/morning.log`. If the computer is off at that time, it runs when you next log in. On a Mac or Linux the box shows a `crontab` line to add instead. It only searches and scores; it never applies.
+- **Weekly goal.** The Jobs and Progress pages show this week's applications against your goal (a bar with a dashed goal line) and the last 8 weeks as columns with the goal line across them.
+- **Add to calendar.** Give an interview a date, time and length on the job page, save, then click **Add to calendar** (a `.ics` file for Outlook or Apple Calendar) or **Google Calendar**.
+- **Contacts.** Each job has a list of people at that company (recruiters, hiring managers, interviewers, referrals), shared by every job there. After an interview, the Progress page lists the thank-you notes to send.
+- **Ghost job risk.** Every job gets a 0 to 100 rating of how likely it's a listing nobody is really hiring for: how long it has been up, reposts, "talent pool" wording, scam patterns, where it was found, a thin description and missing pay. Click any rating for the page that explains the scale and each sign. It uses only what Job Hunter has already saved.
+- **Study plan.** Under the skills heat map, each missing skill gets free courses and the certification that proves it, with rough cost and time, plus the certifications that cover the most of your jobs. **Done: I have it now** ticks the skill in your checklist. The catalog is in `jobhunter/learn.py`; pull requests that add resources for more fields are welcome.
+
 ## Commands
 
 | Command | What it does |
@@ -157,6 +167,7 @@ or set the `JOBHUNTER_HOME` environment variable.
 | `python main.py setup resume.docx` | Read a resume from the command line instead of the setup page |
 | `python main.py find` | Search for new jobs without opening the app |
 | `python main.py run` | Search, then open the app |
+| `python main.py morning` | Search quietly and log to `my-data/morning.log` (what Morning search runs each day) |
 | `python main.py rescore` | Re-check unreviewed jobs after editing `profile.json` by hand |
 | `python main.py export` | Save all jobs, with Match, Fit and missing skills, to a CSV for Excel or Google Sheets |
 
