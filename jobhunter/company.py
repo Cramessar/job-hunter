@@ -216,6 +216,13 @@ def lookup(con, key, name, job_url=""):
         errors.append(f"Wikipedia: {str(e)[:80]}")
     try:
         data["news"] = news(name)
+        cn = clean_name(name)
+        if not data.get("wikidata") or len(cn) <= 4:
+            # No profile matched, or the name is short (like "PAR"): the search also returns stories that just use
+            # the word, so keep only headlines with the name written exactly as the company writes it.
+            exact = re.compile(r"(?<![A-Za-z0-9])" + re.escape(cn) + r"(?![A-Za-z0-9])")
+            data["news"] = [n for n in data["news"] if exact.search(n["title"])]
+            data["news_loose"] = True
     except Exception as e:
         data["news"] = []
         errors.append(f"News: {str(e)[:80]}")
@@ -269,7 +276,9 @@ def body(info, company, search_q):
         about = ("<p class='mute' style='margin:8px 0'>No public company profile matched this name, so size and industry "
                  "aren't shown. That's common for small or private companies; the links below still work.</p>")
     items = info.get("news") or []
-    newsl = ("<p style='margin:10px 0 2px'><b>Recent news</b> <span class='mute'>(last 90 days)</span></p><ul class='cnews'>"
+    loose = ("<p class='mute' style='margin:2px 0'>Other companies share this name, so some of these headlines may "
+             "not be about this one.</p>" if info.get("news_loose") and items else "")
+    newsl = ("<p style='margin:10px 0 2px'><b>Recent news</b> <span class='mute'>(last 90 days)</span></p>" + loose + "<ul class='cnews'>"
              + "".join(f"<li>{_a(n['url'], n['title'])} <span class='mute'>· {esc(n.get('source', ''))}"
                        f"{' · ' + esc(n['date']) if n.get('date') else ''}</span></li>" for n in items) + "</ul>"
              if items else "<p class='mute' style='margin:10px 0 2px'>No news headlines in the last 90 days.</p>")

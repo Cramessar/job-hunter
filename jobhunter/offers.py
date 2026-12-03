@@ -17,6 +17,7 @@ import os
 import re
 import urllib.parse
 import urllib.request
+import uuid
 
 from . import config
 
@@ -82,7 +83,7 @@ def num(text, default=0.0, lo=0.0, hi=10_000_000.0):
 
 def offer_from_form(form, old=None):
     o = dict(old or {})
-    o["id"] = (old or {}).get("id") or dt.datetime.now().strftime("o%Y%m%d%H%M%S%f")
+    o["id"] = (old or {}).get("id") or "o" + uuid.uuid4().hex[:16]     # unique even for offers added in the same instant
     o["company"] = (form.get("company") or "").strip()[:80] or "Offer"
     o["title"] = (form.get("title") or "").strip()[:120]
     o["job_id"] = (form.get("job_id") or "").strip()[:200]

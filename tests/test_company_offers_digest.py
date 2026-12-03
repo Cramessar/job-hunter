@@ -44,11 +44,13 @@ class CompanyTests(unittest.TestCase):
         orig = (company.wikidata, company.wikipedia_summary, company.news)
         company.wikidata = lambda n: {"employees": 1200, "industry": "Software", "wiki_title": "Acme"}
         company.wikipedia_summary = lambda t: {"summary": "Acme makes <b>things</b>."}
-        company.news = lambda n: items
+        company.news = lambda n: items + [{"title": "ACME sale on anvils", "source": "x", "date": "", "url": "https://n/2"}]
         try:
             info = company.lookup(con, "acme", "Acme", "https://jobs.lever.co/acme/1")
         finally:
             company.wikidata, company.wikipedia_summary, company.news = orig
+        # no Wikidata profile and a short name: only headlines with the name written exactly
+        self.assertEqual([n["title"] for n in info["news"]], ["Acme hires 200"])
         card = company.card(con, "acme", "Acme", "j1")
         self.assertIn("about 1,200 employees", card)
         self.assertIn("&lt;b&gt;things", card)          # escaped
@@ -64,6 +66,7 @@ class OfferTests(unittest.TestCase):
         office = offers.offer_from_form({"company": "Office Co", "base": "$75,000", "pto": "15", "office_days": "5",
                                          "miles": "30", "minutes": "45", "parking": "10"})
         r, o = offers.evaluate(remote, s), offers.evaluate(office, s)
+        self.assertNotEqual(remote["id"], office["id"])
         self.assertEqual(r["commute"], 0)
         self.assertEqual(o["office_days"], 235)
         self.assertAlmostEqual(o["gas"], 2 * 30 * 235 / 30 * 3.0)
