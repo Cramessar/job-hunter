@@ -1,7 +1,8 @@
 """Built-in help: short tips when you hover over a button, and a step-by-step tour of each page.
 
 Both are on for new users. The "Show tips" box at the top of every page turns them off (or back on),
-and "Take the tour" replays the current page's tour at any time.
+and Help > "Take the tour" replays the current page's tour at any time. Help also has the Glossary,
+the weekly summary and backup and restore.
 """
 import html
 import json
@@ -80,7 +81,7 @@ TOURS = {
     "jobs": [
         (None, "Welcome to Job Hunter",
          "This short tour shows what each part of the page does. It takes about a minute. "
-         "You can leave at any time, and replay it later with \"Take the tour\" at the top."),
+         "You can leave at any time, and replay it later from Help, \"Take the tour\", at the top."),
         ('[data-tour="nav"]', "Pages",
          "Jobs is your list of matches. Progress tracks your applications, Skills opens a menu with the skills heat map (what to learn next) and your skills checklist, "
          "Answers keeps your answers to form questions, and My profile holds your resume and preferences."),
@@ -102,6 +103,9 @@ TOURS = {
          "click Submit on the company's site, then come back and click Mark applied."),
         ('[data-tour="add"]', "Found a job yourself?",
          "Paste its link here and Job Hunter adds it, with a cover letter."),
+        ('[data-tour="help"]', "Help",
+         "Help has this tour, a Glossary that explains every score, tag and button on a sample job, "
+         "your weekly summary, and backup and restore."),
         ('[data-tour="tips"]', "Tips on or off",
          "Hover over any button to see what it does. Untick this box to turn tips and tours off; "
          "tick it to bring them back."),
@@ -189,6 +193,7 @@ header nav [data-tip]:hover::after,header nav [data-tip]:focus-visible::after,.t
 .tipsbar{display:flex;gap:12px;align-items:center;justify-content:flex-end;font-size:13px;color:var(--mute);margin:6px 0 0}
 .tipsbar label{display:inline-flex;gap:5px;align-items:center;margin:0;color:var(--mute);font-size:13px;cursor:pointer}
 .tipsbar button{font-size:13px;padding:3px 10px}
+.tipsbar details.navmenu summary{font-size:13px;padding:3px 10px}.tipsbar details.navmenu .menu{left:auto;right:0;text-align:left}
 /* The tour dims the whole page except the part it's explaining: a see-through box over that part,
    with a huge dark shadow around it. It's a separate fixed layer, so it works wherever the part sits. */
 #tourhole{position:fixed;z-index:56;border-radius:10px;pointer-events:none;box-shadow:0 0 0 200vmax rgba(0,0,0,.6);
@@ -238,7 +243,7 @@ function show(k){
 }
 document.addEventListener('keydown',function(e){if(card&&e.key==='Escape')end();});
 window.JHTour=function(){show(0);};
-if(auto)window.addEventListener('load',function(){setTimeout(function(){show(0);},300);});
+if(auto||/[?&]tour=1(&|$)/.test(location.search))window.addEventListener('load',function(){setTimeout(function(){show(0);},300);});
 })();</script>"""
 
 PAGE_FOR_TITLE = {"Job Hunter": "jobs", "My profile": "settings", "Skills heat map": "skills", "Progress": "progress",
@@ -262,12 +267,21 @@ def add_tips(page_html):
     return _TAG.sub(sub, page_html)
 
 
+# Help menu next to "Show tips". Take the tour plays this page's tour, or the Jobs page tour on pages without one.
+HELP_MENU = ('<details class="navmenu" data-tour="help"><summary>Help</summary><div class="menu">'
+             '<a href="/?tour=1" onclick="if(window.JHTour){event.preventDefault();this.closest(\'details\').open=false;JHTour();}">'
+             '<b>Take the tour</b><small>A quick walk through this page</small></a>'
+             '<a href="/glossary"><b>Glossary</b><small>What every score, tag and button means, on a sample job</small></a>'
+             '<a href="/summary"><b>Weekly summary</b><small>Last week\'s applications and replies, and what\'s coming up</small></a>'
+             '<a href="/backup"><b>Backup and restore</b><small>Save all your jobs and settings to one file, or put a backup back</small></a>'
+             '</div></details>')
+
+
 def tips_bar(show_tips):
     return (f'<div class="tipsbar" data-tour="tips"><form method="post" action="/tips" class="inline">'
             f'<input type="hidden" name="on" value="{"" if show_tips else "1"}">'
             f'<label><input type="checkbox"{" checked" if show_tips else ""} onchange="this.form.submit()">'
-            f' Show tips</label><noscript><button>Save</button></noscript></form>'
-            f'<button type="button" onclick="window.JHTour&&JHTour()">Take the tour</button></div>')
+            f' Show tips</label><noscript><button>Save</button></noscript></form>{HELP_MENU}</div>')
 
 
 def tour_script(page, auto):

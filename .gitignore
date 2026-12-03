@@ -8,3 +8,6 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
+# Backups and saved searches hold personal data too (they normally live inside my-data/)
+backups/
+saved_searches.json
