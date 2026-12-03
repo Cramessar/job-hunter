@@ -113,6 +113,20 @@ SECTIONS = [
         ("Backup and restore", "Help menu",
          "Download everything (jobs, notes, contacts, settings, answers, resumes, cover letters) as one .zip, or put a "
          "backup back. A safety copy is saved before any restore."),
+        ("Company info", "Job page",
+         "Size, industry, headquarters, recent news and the careers page for the company. Looked up only when you click "
+         "the button, then kept for two weeks, so nothing is fetched for jobs you're not interested in."),
+        ("Offer Evaluation", "Offers in the top menu",
+         "Offers side by side: pay and benefits minus what the commute costs (gas at this week's price, wear and tear, "
+         "tolls, parking, fares), plus the hours spent commuting."),
+        ("Real hourly pay", "Offer Evaluation",
+         "An offer's yearly value divided by your working hours plus commuting hours. A long commute shows up as a pay cut."),
+        ("Morning digest", "Help menu",
+         "After the morning search, the best new matches as a page you can open, a notification on Windows, and "
+         "optionally an email to your own address. Never sent to anyone else."),
+        ("Fit gain", "Skills heat map page",
+         "Roughly how much your Fit would rise if you added a skill or earned a certification: on the jobs that ask for "
+         "it, on average across all jobs, and how many more jobs would reach Good or Strong."),
         ("Company notes", "Job page, Applied and Interview jobs",
          "Your notes about a company, kept across all its jobs and interview rounds."),
         ("Weekly goal", "Top of the Jobs page", "How many applications you aim for each week (weeks start Monday)."),

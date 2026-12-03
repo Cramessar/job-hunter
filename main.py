@@ -80,8 +80,16 @@ def cmd_morning(p):
     with open(config.path("morning.log"), "a", encoding="utf-8") as log:
         sys.stdout = sys.stderr = log
         print(f"\n===== {dt.datetime.now().isoformat(timespec='seconds')}  morning search =====")
+        since = dt.datetime.now(dt.timezone.utc).isoformat()
         try:
             run_search(p)
+            try:
+                from jobhunter import digest
+                from jobhunter.store import db, salary_str
+                digest.run(config.home(), db(), since, p, int(p["search"].get("min_match") or 40),
+                           lambda r: r["fit"], salary_str)
+            except Exception as e:
+                print(f"Digest failed: {e}")
         except Exception as e:
             print(f"Search failed: {e}")
             week.save_run(config.path("last_search.json"), error=str(e)[:300])

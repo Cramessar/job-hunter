@@ -5,6 +5,7 @@ import os
 import re
 import sqlite3
 
+from . import company
 from . import config
 from . import people
 from . import stats
@@ -83,6 +84,7 @@ def db():
         stage TEXT, job_id TEXT, note TEXT)""")
     people.setup(con)    # contacts and referrals, per company
     stats.setup(con)     # every site each job was seen on
+    company.setup(con)   # saved company info lookups
     return con
 
 

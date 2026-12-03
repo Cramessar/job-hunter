@@ -11,3 +11,8 @@ venv/
 # Backups and saved searches hold personal data too (they normally live inside my-data/)
 backups/
 saved_searches.json
+# Offer details, digest settings and output, and the email app password: personal, never commit
+offers.json
+digest.json
+digest.html
+digest_password.txt

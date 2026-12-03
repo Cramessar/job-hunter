@@ -83,7 +83,7 @@ TOURS = {
          "This short tour shows what each part of the page does. It takes about a minute. "
          "You can leave at any time, and replay it later from Help, \"Take the tour\", at the top."),
         ('[data-tour="nav"]', "Pages",
-         "Jobs is your list of matches. Progress tracks your applications, Skills opens a menu with the skills heat map (what to learn next) and your skills checklist, "
+         "Jobs is your list of matches. Progress tracks your applications, Offers compares job offers with commute costs, Skills opens a menu with the skills heat map (what to learn next) and your skills checklist, "
          "Answers keeps your answers to form questions, and My profile holds your resume and preferences."),
         ('[data-tour="search"]', "Search for new jobs",
          "Click this once a day. It checks the job boards for new listings that fit your profile. "
@@ -105,7 +105,7 @@ TOURS = {
          "Paste its link here and Job Hunter adds it, with a cover letter."),
         ('[data-tour="help"]', "Help",
          "Help has this tour, a Glossary that explains every score, tag and button on a sample job, "
-         "your weekly summary, and backup and restore."),
+         "your weekly summary, the morning digest, and backup and restore."),
         ('[data-tour="tips"]', "Tips on or off",
          "Hover over any button to see what it does. Untick this box to turn tips and tours off; "
          "tick it to bring them back."),
@@ -273,6 +273,7 @@ HELP_MENU = ('<details class="navmenu" data-tour="help"><summary>Help</summary><
              '<b>Take the tour</b><small>A quick walk through this page</small></a>'
              '<a href="/glossary"><b>Glossary</b><small>What every score, tag and button means, on a sample job</small></a>'
              '<a href="/summary"><b>Weekly summary</b><small>Last week\'s applications and replies, and what\'s coming up</small></a>'
+             '<a href="/digest"><b>Morning digest</b><small>The best new matches after the morning search, as a notification or email to you</small></a>'
              '<a href="/backup"><b>Backup and restore</b><small>Save all your jobs and settings to one file, or put a backup back</small></a>'
              '</div></details>')
 

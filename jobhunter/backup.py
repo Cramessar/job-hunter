@@ -19,7 +19,9 @@ import urllib.parse
 import zipfile
 
 APP = "Job Hunter"
-SETTINGS = ["profile.json", "companies.json", "answers.json", "learning.json", "saved_searches.json"]
+# digest_password.txt is never listed here, so it is never backed up or restored.
+SETTINGS = ["profile.json", "companies.json", "answers.json", "learning.json", "saved_searches.json",
+            "offers.json", "digest.json"]
 FOLDERS = {"resumes": (".docx", ".pdf", ".txt", ".md"), "letters": (".txt", ".md")}
 MAX_UPLOAD = 60 * 1024 * 1024
 SAVED = "saved_searches.json"

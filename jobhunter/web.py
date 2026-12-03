@@ -15,7 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers as ab
 from . import backup
+from . import company
 from . import config
+from . import digest
 from . import drafts
 from . import fresh as freshness
 from . import ghost
@@ -24,7 +26,9 @@ from . import learn
 from . import people
 from . import week
 from . import help as guide
+from . import impact
 from . import insights
+from . import offers
 from . import payrange
 from . import scoring_help
 from . import skillpick
@@ -168,9 +172,9 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
-           f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
+           f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
            f'{guide.tips_bar(show_tips) if p else ""}'
            f'{search_bar() if search else ""}{body}</div>{tour}{MENU_JS}</body></html>')
@@ -806,7 +810,7 @@ def job_page(p, job_id, flash=""):
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}
 <br><a href="/how">How scoring works</a> · <a href="/skills/pick">Have a missing skill? Tick it in your skills</a></div>
-{stage_card(r, back)}{job_drafts(p, con, r)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{ghost.card(ghost.rate(r))}{stats.dup_card(con, r, company_key, status_label)}{STAGE_LIST}
+{stage_card(r, back)}{company.card(con, company_key(r['company']), r['company'], job_id)}{job_drafts(p, con, r)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{ghost.card(ghost.rate(r))}{stats.dup_card(con, r, company_key, status_label)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -923,10 +927,97 @@ def skills_page(p, scope="active", days=0, flash=""):
     top = ", ".join(f"{sk.display(sname)} ({n} jobs)" for sname, n in hm["skills"][:3])
     gaps = [{"matched": json.loads(r["matched"] or "[]"), "missing": json.loads(r["missing"] or "[]"),
              "flags": json.loads(r["flags"] or "[]"), "fit": r["fit"] or 0} for r in rows]
-    study = learn.section(gaps, sk.display, learn.load_marks(config.path("learning.json")), link() + "#study", len(rows))
+    study = (impact.section(gaps, learn, sk.display, lambda s: "/?s=new&miss=" + urllib.parse.quote(s))
+             + learn.section(gaps, sk.display, learn.load_marks(config.path("learning.json")), link() + "#study", len(rows)))
     return shell("Skills heat map", f"{flash_html(flash)}{intro}{filt}<p><b>Missing most often:</b> {esc(top)}</p>{table}"
                  f"<p class='mute'>Based on {len(rows)} jobs. Roles come from the job titles in your profile; "
                  f"jobs that don't fit one are under Other.</p>{study}")
+
+
+def offer_jobs():
+    """Jobs you might get an offer from, for "Start from a job" on the Offer Evaluation page."""
+    return db().execute("SELECT id, company, title, status FROM jobs WHERE status IN ('offer','interview','applied') "
+                        "ORDER BY CASE status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 ELSE 2 END, updated DESC LIMIT 60").fetchall()
+
+
+def offers_post(path, form):
+    """Offer Evaluation form posts. Returns the message to show."""
+    form = {k: v[0] for k, v in form.items()}
+    home = config.home()
+    data = offers.load(home)
+    s, items = data["settings"], data["offers"]
+    oid = form.get("oid", "")
+    old = next((o for o in items if o["id"] == oid), None)
+    if path == "/offers/settings":
+        s["home"] = form.get("home", "").strip()[:120]
+        s["gas_area"] = form.get("gas_area") if form.get("gas_area") in offers.GAS_AREAS else s["gas_area"]
+        price = offers.num(form.get("gas_price"), s["gas_price"], 0.5, 15)
+        if abs(price - s["gas_price"]) > 0.004:
+            s.update(gas_price=price, gas_source="typed", gas_date="")
+        s["mpg"] = offers.num(form.get("mpg"), s["mpg"], 5, 150)
+        s["wear"] = offers.num(form.get("wear"), s["wear"], 0, 2)
+        s["holidays"] = offers.num(form.get("holidays"), s["holidays"], 0, 30)
+        msg = "Settings saved."
+    elif path == "/offers/gas":
+        try:
+            price, week_of = offers.fetch_gas(s["gas_area"])
+        except Exception as e:
+            return f"Couldn't get the gas price ({str(e)[:120]}). You can type it in instead."
+        s.update(gas_price=price, gas_date=week_of, gas_source="eia")
+        msg = f"Gas price updated: ${price:.2f} a gallon in {s['gas_area']} (week of {week_of})."
+    elif path == "/offers/save":
+        o = offers.offer_from_form(form, old)
+        j = db().execute("SELECT * FROM jobs WHERE id=?", (form["from_job"],)).fetchone() if form.get("from_job") and not old else None
+        if j:
+            o["job_id"] = j["id"]
+            o["company"] = form.get("company") or j["company"] or "Offer"
+            o["title"] = form.get("title") or j["title"] or ""
+            o["location"] = form.get("location") or j["location"] or ""
+            if not o["base"] and (j["salary_max"] or j["salary_min"]):
+                o["base"] = float(j["salary_max"] or j["salary_min"])
+            if not form.get("office_days"):
+                o["office_days"] = {"onsite": 5, "hybrid": 2}.get(j["workplace"] or "", 0)
+        if old:
+            items[items.index(old)] = o
+            msg = f"Saved {o['company']}."
+        else:
+            items.append(o)
+            msg = f"Added {o['company']}." + (" Pay and office days came from the listing; check them against the offer." if j else "")
+    elif path == "/offers/delete":
+        if old:
+            items.remove(old)
+        msg = "Offer deleted."
+    elif path == "/offers/distance":
+        if not old:
+            return "That offer no longer exists."
+        if not (s.get("home") and old.get("location")):
+            return "Add your home town in settings and the office address on the offer first."
+        try:
+            miles, minutes = offers.drive(s["home"], old["location"])
+        except Exception as e:
+            return f"Couldn't look up the distance ({str(e)[:120]}). You can type the miles and minutes in instead."
+        old.update(miles=miles, minutes=minutes)
+        msg = f"{old['company']}: {miles:g} miles, about {minutes} minutes each way without traffic."
+    else:
+        return "Unknown action."
+    try:
+        offers.save(home, data)
+    except OSError as e:
+        return f"Couldn't save: {e}"
+    return msg
+
+
+def digest_threshold(p):
+    return int((p.get("search") or {}).get("min_match") or 40)
+
+
+def digest_fit(r):
+    return r["fit"]
+
+
+def digest_page(p, flash=""):
+    return shell("Morning digest", digest.page(config.home(), db(), p, digest_threshold(p), digest_fit, salary_str, flash),
+                 page="digest")
 
 
 def progress_page(p, flash=""):
@@ -1009,7 +1100,7 @@ def progress_page(p, flash=""):
     resume_label = lambda i: (resumes[i].get("label") or "Resume " + str(i + 1)) if i is not None and 0 <= i < len(resumes) else "Unknown"
     rates = stats.rates_html(con, resume_label, lambda t: insights.role_for(t, p.get("target_titles")) or "Other")
     body = f"""{flash_html(flash)}<p class="mute"><a href="/summary">Weekly summary</a> · <a href="#rates">Response rates</a>
-· <a href="/backup">Backup and restore</a></p>{goal}{thanks}{reposts}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
+· <a href="/offers">Offer Evaluation</a> · <a href="/backup">Backup and restore</a></p>{goal}{thanks}{reposts}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
 <p class="mute">Waiting to hear back: {fn["waiting"]} · Rejected: {fn["rejected"]} · Turned down: {fn["declined"]} · No reply after {insights.GHOST_DAYS} days: {fn["ghosted"]}.
 Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up move to <a href="/?s=ghosted">Ghosted</a> on their own.</p></div>
 <h2 data-tour="followups">Follow-ups due ({len(due)})</h2>
@@ -1180,6 +1271,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(data)
         if u.path == "/progress":
             return self._send(progress_page(p, g("m")))
+        if u.path == "/offers":
+            return self._send(shell("Offer Evaluation", offers.page(offers.load(config.home()), offer_jobs(), g("m")),
+                                    page="offers"))
+        if u.path == "/digest":
+            return self._send(digest_page(p, g("m")))
         if u.path == "/glossary":
             return self._send(shell("Glossary", glossary.body(), page="glossary"))
         if u.path == "/summary":
@@ -1289,6 +1385,34 @@ class Handler(BaseHTTPRequestHandler):
             return self._add_job(p, g)
         if self.path in ("/saved/add", "/saved/use", "/saved/delete"):
             return self._saved_search(p, g)
+        if self.path.startswith("/offers/"):
+            return self._redirect("/offers", offers_post(self.path, form))
+        if self.path == "/company/lookup":
+            con = db()
+            r = con.execute("SELECT * FROM jobs WHERE id=?", (g("id"),)).fetchone()
+            if not r:
+                return self._send("Job not found", 404)
+            info = company.lookup(con, company_key(r["company"]), r["company"], r["apply_url"] or r["url"])
+            return self._send(company.body(info, r["company"], company.clean_name(r["company"])))
+        if self.path == "/digest/settings":
+            cfg = digest.load(config.home())
+            cfg.update(notify=g("notify") == "1", email=g("email") == "1",
+                       top=int(offers.num(g("top"), 10, 1, 50)), min_match=int(offers.num(g("min_match"), 0, 0, 100)),
+                       smtp_host=re.sub(r"[^A-Za-z0-9.-]", "", g("smtp_host"))[:80] or "smtp.gmail.com")
+            digest.save(config.home(), cfg)
+            return self._redirect("/digest", "Saved.")
+        if self.path == "/digest/test":
+            home, cfg = config.home(), digest.load(config.home())
+            since = cfg.get("last_since") or (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).isoformat()
+            rows = digest.pick(db(), since, cfg, digest_threshold(p))
+            page = digest.render(rows, len(rows), digest_fit, salary_str, "test")
+            try:
+                to = digest.send_email(cfg, p, digest.password(home), "Job Hunter: test digest",
+                                       digest.text_version(rows, digest_fit, salary_str), page)
+                msg = f"Test email sent to {to}. Check your inbox (and spam, the first time)."
+            except Exception as e:
+                msg = f"The test email didn't go through: {str(e)[:200]}"
+            return self._redirect("/digest", msg)
         back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
         if self.path == "/goal":
             try:
