@@ -86,24 +86,35 @@ def within(r, max_days, now=None):
     return d is None or d <= max_days
 
 
-def ago_text(days, posted):
+def hours_old(r, now=None):
+    """Hours since the job was posted (or found), or None when that date has no time of day (date only)."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    raw = _get(r, "posted") or _get(r, "first_seen")
+    if not raw or len(str(raw)) <= 10:     # just a date, so hours would be a guess
+        return None
+    w = _when(raw)
+    return None if w is None else max(0, int((now - w).total_seconds() // 3600))
+
+
+def ago_text(days, posted, hours=None):
+    """Roughly when it was posted: hours in the first day, days after that."""
     verb = "Posted" if posted else "Found"
     if days is None:
         return "Posting date unknown"
+    if hours is not None and hours < 24:
+        return f"{verb} under an hour ago" if hours < 1 else f"{verb} {hours}h ago"
     if days == 0:
         return f"{verb} today"
-    if days == 1:
-        return f"{verb} yesterday"
-    return f"{verb} {days} days ago"
+    return f"{verb} {days} day{'s' if days != 1 else ''} ago"
 
 
 def tag(r, now=None):
-    """'Fresh · Posted yesterday' tag for job cards, with the freshness score on hover."""
+    """'Fresh · Posted 5h ago' / 'Recent · Posted 3 days ago' tag for job cards, with the freshness score on hover."""
     d, posted = age(r, now)
     name, cls, tip = band(d)
     extra = "" if posted else " This site doesn't give a posted date, so this is when Job Hunter first found it."
     return (f'<span class="fresh {cls}" title="Freshness {score(d)}/100. {html.escape(tip)}{extra}">'
-            f'{name} · {ago_text(d, posted)}</span>')
+            f'{name} · {ago_text(d, posted, hours_old(r, now))}</span>')
 
 
 def days_from(value, default=DEFAULT_DAYS):

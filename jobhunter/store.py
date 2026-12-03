@@ -5,8 +5,10 @@ import os
 import re
 import sqlite3
 
+from . import company
 from . import config
 from . import people
+from . import stats
 from .matching import gap_analysis, pick_resume, resume_low, score_job
 from .resume import extract_text
 
@@ -81,6 +83,8 @@ def db():
         id INTEGER PRIMARY KEY AUTOINCREMENT, company_key TEXT, company TEXT, created TEXT,
         stage TEXT, job_id TEXT, note TEXT)""")
     people.setup(con)    # contacts and referrals, per company
+    stats.setup(con)     # every site each job was seen on
+    company.setup(con)   # saved company info lookups
     return con
 
 
@@ -196,10 +200,12 @@ def save_matches(jobs, profile):
     seen = set(known)
     now = dt.datetime.now(dt.timezone.utc)
     added = 0
+    added_ids = {}
     for j in jobs:
         k = dedupe_key(j["company"], j["title"])
         if k in known and j.get("source") != "manual":
             note_sighting(con, known[k], j, now)
+            stats.note(con, known[k]["id"], j.get("source"), j.get("url"), now.isoformat())
         if j.get("posted"):
             try:
                 if (now - dt.datetime.fromisoformat(j["posted"])).days > max_age:
@@ -207,6 +213,8 @@ def save_matches(jobs, profile):
             except (ValueError, TypeError):
                 pass
         if k in seen:
+            if k in added_ids and j.get("source"):     # the same job on a second board in this search
+                stats.note(con, added_ids[k], j.get("source"), j.get("url"), now.isoformat())
             continue
         a = analyze(j, profile, resumes, rlow)
         if not a or a[0] < threshold:
@@ -222,6 +230,8 @@ def save_matches(jobs, profile):
                      g["fit"], g["label"], json.dumps(g["matched"]), json.dumps(g["missing"]),
                      json.dumps(g["flags"]), "; ".join(reasons), ridx, now.isoformat(), now.isoformat(),
                      now.isoformat()))
+        stats.note(con, j["id"], j.get("source"), j.get("url"), now.isoformat())
+        added_ids[k] = j["id"]
         added += 1
     con.commit()
     return added

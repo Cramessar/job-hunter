@@ -239,7 +239,8 @@ def thanks_html(due):
         cards.append(f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}#contacts">'
                      f'{esc(r["title"] or "")}</a></div><div class="mute">{esc(r["company"] or "")} · '
                      f'{esc(r["interview_stage"] or "interview")} on {esc((r["next_interview"] or "")[:10])} · thank {esc(who)}</div></div>'
-                     f'<div class="btns"><a class="b" href="/job?id={urllib.parse.quote(r["id"])}#contacts">Open contacts</a></div></div>')
+                     f'<div class="btns"><a class="b" href="/job?id={urllib.parse.quote(r["id"])}#thanks-draft">Draft the note</a>'
+                     f'<a class="b" href="/job?id={urllib.parse.quote(r["id"])}#contacts">Open contacts</a></div></div>')
     return (f"<h2>Thank-you notes ({len(due)})</h2><p class='mute'>Interviews from the last 3 days. A short thank-you "
             f"within a day helps you stand out. Click <b>Sent thank-you</b> next to each person once you've sent it.</p>"
             + "".join(cards))

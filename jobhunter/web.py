@@ -14,18 +14,26 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers as ab
+from . import backup
+from . import company
 from . import config
+from . import digest
+from . import drafts
 from . import fresh as freshness
 from . import ghost
+from . import glossary
 from . import learn
 from . import people
 from . import week
 from . import help as guide
+from . import impact
 from . import insights
+from . import offers
 from . import payrange
 from . import scoring_help
 from . import skillpick
 from . import skills as sk
+from . import stats
 from . import wizard
 from . import sources
 from .letters import draft_letters
@@ -164,9 +172,9 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{learn.CSS}{week.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
-           f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a>'
+           f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
            f'{guide.tips_bar(show_tips) if p else ""}'
            f'{search_bar() if search else ""}{body}</div>{tour}{MENU_JS}</body></html>')
@@ -527,7 +535,7 @@ def status_buttons(r, f):
     return [post_btn("/action", dict(f, do="new"), "Move back to New")]
 
 
-def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fresh=False, age=None):
+def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fresh=False, age=None, kw=""):
     con = db()
     insights.mark_ghosted(con)
     counts = {s: con.execute("SELECT COUNT(*) FROM jobs WHERE status=?", (s,)).fetchone()[0] for s in STATUSES}
@@ -556,14 +564,18 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
     if use_age:
         kept = [r for r in rows if freshness.within(r, age)]
         older, rows = len(rows) - len(kept), kept
+    terms = keyword_terms(kw)
+    if terms:          # keywords: any of the comma-separated words in the title, company or location
+        rows = [r for r in rows if any(t in " ".join(str(r[c] or "") for c in ("title", "company", "location")).lower()
+                                       for t in terms)]
     days_of = lambda r: freshness.age(r)[0]
     if sort == "fresh":
         rows = sorted(rows, key=lambda r: (days_of(r) if days_of(r) is not None else 999, -r["score"]))
     elif sort == "now":
         rows = sorted(rows, key=lambda r: (freshness.apply_now(r["score"], days_of(r)), r["score"]), reverse=True)
-    link = lambda **kw: "/?" + urllib.parse.urlencode({k: v for k, v in dict(
+    link = lambda **a: "/?" + urllib.parse.urlencode({k: v for k, v in dict(
         dict(s=status, wp=wp, fit=min_fit or "", sort=sort if sort != "match" else "", miss=miss,
-             new="1" if fresh else "", age=str(age)), **kw).items() if v})
+             new="1" if fresh else "", age=str(age), q=kw), **a).items() if v})
     nav = "".join(f'<a class="{"on" if s == status else ""}" href="{link(s=s)}">{status_label(s)} ({counts[s]})</a>'
                   for s in STATUSES)
     filt = ('<div class="filters" data-tour="filters"><section><h3 class="sec">Workplace Setup</h3><nav>'
@@ -575,7 +587,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
             + '<span class="lab">Sort by:</span>'
             + "".join(f'<a class="{"on" if k == sort else ""}" href="{link(sort=k)}">{lab}</a>'
                       for k, lab in (("match", "Match"), ("fit", "Fit"), ("fresh", "Freshest"), ("now", "Apply now")))
-            + "</nav></section></div>")
+            + "</nav>" + keyword_form(link, status, wp, min_fit, sort, age, miss, kw) + "</section></div>")
     if use_age:
         filt = ('<section data-tour="posted-within"><h3 class="sec">Posted within</h3><nav>'
                 + "".join(f'<a class="{"on" if d == age else ""}" href="{link(age=str(d))}">{lab}</a>'
@@ -588,6 +600,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
     if fresh:
         filt += f'<p class="mute">Showing only jobs found in the last 24 hours. <a href="{link(new="")}">Show all</a></p>'
     back = link()
+    dups, seen_on = stats.dup_index(con, company_key), stats.sighting_counts(con)
     cards = []
     for r in rows:
         f = {"id": r["id"], "back": back}
@@ -607,6 +620,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         sal = salary_str(r)
         newtag = '<span class="newbadge" title="Found in the last 24 hours">New</span>' if week.is_new(r["first_seen"]) else ""
         gpill = ghost.pill(ghost.rate(r)) if status in ("new", "saved", "applied", "ghosted") else ""
+        gpill += stats.pill(r, dups, seen_on, company_key)
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
         cards.append(f"""<div class="card" data-tour="card"><div class="row"><div>
@@ -637,12 +651,34 @@ If a site can't be read, fill in the details below yourself.</p>
 <div><label>Location</label><input type="text" name="location"></div></div>
 <label>Job description (it improves the Fit rating and cover letter)</label><textarea name="description"></textarea></details>
 <div class="btns"><button class="p">Add job</button></div></form></details>"""
-    body = (f"{flash_html(flash)}{search_box}{top_box(p, con, n_new, back)}<p class='mute'><b>Match</b> = how well the job fits what you're "
+    body = (f"{flash_html(flash)}{stats.monday_banner()}{search_box}{top_box(p, con, n_new, back)}<p class='mute'><b>Match</b> = how well the job fits what you're "
             "looking for (title, skills, pay, location). <b>Fit</b> = how many of the listing's skills are on your "
             f"resume (<a href='/how'>how scoring works</a>). Pre-fill opens the application with your details filled in; you check it and click Submit.</p>"
             f"<section class=\"status\" data-tour=\"tabs\"><h3 class=\"sec\">Job Status</h3><nav>{nav}</nav></section>"
-            f"{filt}{''.join(cards)}{add}{STAGE_LIST}")
+            f"{backup.bar(config.home(), back, fmt_range)}{filt}{''.join(cards)}{add}{STAGE_LIST}")
     return shell("Job Hunter", body, refresh=running)
+
+
+def keyword_terms(kw):
+    return [t.strip().lower() for t in re.split(r"[,;]", kw or "") if t.strip()]
+
+
+def keyword_form(link, status, wp, min_fit, sort, age, miss, kw):
+    """Keywords box under Job Fit: keeps the other filters as hidden fields."""
+    keep = "".join(f'<input type="hidden" name="{k}" value="{esc(str(v))}">'
+                   for k, v in (("s", status), ("wp", wp), ("fit", min_fit), ("sort", sort if sort != "match" else ""),
+                                ("age", "" if age is None else str(age)), ("miss", miss)) if v not in ("", None, 0))
+    return (f'<form method="get" action="/" class="kw" role="search">{keep}'
+            f'<input class="in" type="text" name="q" value="{esc(kw)}" placeholder="Keywords, e.g. help desk, IT support" '
+            f'aria-label="Keywords: show jobs whose title, company or location has any of these words">'
+            f'<button>Filter</button>' + (f' <a href="{link(q="")}">Clear</a>' if kw else "") + "</form>")
+
+
+def fmt_range(lo, hi):
+    lo, hi = int(lo or 0), int(hi or 0)
+    if lo and hi:
+        return f"${lo:,} to ${hi:,}"
+    return f"${lo:,}+" if lo else (f"up to ${hi:,}" if hi else "any")
 
 
 _SCHED = {"at": 0.0, "value": None}
@@ -774,13 +810,22 @@ def job_page(p, job_id, flash=""):
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}
 <br><a href="/how">How scoring works</a> · <a href="/skills/pick">Have a missing skill? Tick it in your skills</a></div>
-{stage_card(r, back)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{ghost.card(ghost.rate(r))}{STAGE_LIST}
+{stage_card(r, back)}{company.card(con, company_key(r['company']), r['company'], job_id)}{job_drafts(p, con, r)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{ghost.card(ghost.rate(r))}{stats.dup_card(con, r, company_key, status_label)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
 <div class="btns"><button class="p">Save letter</button></div></form></div>
 <div class="card"><b>Job description</b><pre>{esc(r['description'] or '')}</pre></div>"""
     return shell(r["title"], body, page="job")
+
+
+def job_drafts(p, con, r):
+    """Thank-you and follow-up drafts, resume tailoring hints and likely interview questions for this job."""
+    from .store import resume_texts
+    texts = resume_texts(p)
+    rt = texts[r["resume"]][1] if texts and 0 <= (r["resume"] or 0) < len(texts) else ""
+    gap = {"matched": json.loads(r["matched"] or "[]"), "missing": json.loads(r["missing"] or "[]")}
+    return drafts.job_cards(r, people.for_company(con, company_key(r["company"])), p, gap, rt, sk.SYNONYMS, sk.display)
 
 
 # --------------------------------------------------------------------------- skills / progress / answers
@@ -882,10 +927,97 @@ def skills_page(p, scope="active", days=0, flash=""):
     top = ", ".join(f"{sk.display(sname)} ({n} jobs)" for sname, n in hm["skills"][:3])
     gaps = [{"matched": json.loads(r["matched"] or "[]"), "missing": json.loads(r["missing"] or "[]"),
              "flags": json.loads(r["flags"] or "[]"), "fit": r["fit"] or 0} for r in rows]
-    study = learn.section(gaps, sk.display, learn.load_marks(config.path("learning.json")), link() + "#study", len(rows))
+    study = (impact.section(gaps, learn, sk.display, lambda s: "/?s=new&miss=" + urllib.parse.quote(s))
+             + learn.section(gaps, sk.display, learn.load_marks(config.path("learning.json")), link() + "#study", len(rows)))
     return shell("Skills heat map", f"{flash_html(flash)}{intro}{filt}<p><b>Missing most often:</b> {esc(top)}</p>{table}"
                  f"<p class='mute'>Based on {len(rows)} jobs. Roles come from the job titles in your profile; "
                  f"jobs that don't fit one are under Other.</p>{study}")
+
+
+def offer_jobs():
+    """Jobs you might get an offer from, for "Start from a job" on the Offer Evaluation page."""
+    return db().execute("SELECT id, company, title, status FROM jobs WHERE status IN ('offer','interview','applied') "
+                        "ORDER BY CASE status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 ELSE 2 END, updated DESC LIMIT 60").fetchall()
+
+
+def offers_post(path, form):
+    """Offer Evaluation form posts. Returns the message to show."""
+    form = {k: v[0] for k, v in form.items()}
+    home = config.home()
+    data = offers.load(home)
+    s, items = data["settings"], data["offers"]
+    oid = form.get("oid", "")
+    old = next((o for o in items if o["id"] == oid), None)
+    if path == "/offers/settings":
+        s["home"] = form.get("home", "").strip()[:120]
+        s["gas_area"] = form.get("gas_area") if form.get("gas_area") in offers.GAS_AREAS else s["gas_area"]
+        price = offers.num(form.get("gas_price"), s["gas_price"], 0.5, 15)
+        if abs(price - s["gas_price"]) > 0.004:
+            s.update(gas_price=price, gas_source="typed", gas_date="")
+        s["mpg"] = offers.num(form.get("mpg"), s["mpg"], 5, 150)
+        s["wear"] = offers.num(form.get("wear"), s["wear"], 0, 2)
+        s["holidays"] = offers.num(form.get("holidays"), s["holidays"], 0, 30)
+        msg = "Settings saved."
+    elif path == "/offers/gas":
+        try:
+            price, week_of = offers.fetch_gas(s["gas_area"])
+        except Exception as e:
+            return f"Couldn't get the gas price ({str(e)[:120]}). You can type it in instead."
+        s.update(gas_price=price, gas_date=week_of, gas_source="eia")
+        msg = f"Gas price updated: ${price:.2f} a gallon in {s['gas_area']} (week of {week_of})."
+    elif path == "/offers/save":
+        o = offers.offer_from_form(form, old)
+        j = db().execute("SELECT * FROM jobs WHERE id=?", (form["from_job"],)).fetchone() if form.get("from_job") and not old else None
+        if j:
+            o["job_id"] = j["id"]
+            o["company"] = form.get("company") or j["company"] or "Offer"
+            o["title"] = form.get("title") or j["title"] or ""
+            o["location"] = form.get("location") or j["location"] or ""
+            if not o["base"] and (j["salary_max"] or j["salary_min"]):
+                o["base"] = float(j["salary_max"] or j["salary_min"])
+            if not form.get("office_days"):
+                o["office_days"] = {"onsite": 5, "hybrid": 2}.get(j["workplace"] or "", 0)
+        if old:
+            items[items.index(old)] = o
+            msg = f"Saved {o['company']}."
+        else:
+            items.append(o)
+            msg = f"Added {o['company']}." + (" Pay and office days came from the listing; check them against the offer." if j else "")
+    elif path == "/offers/delete":
+        if old:
+            items.remove(old)
+        msg = "Offer deleted."
+    elif path == "/offers/distance":
+        if not old:
+            return "That offer no longer exists."
+        if not (s.get("home") and old.get("location")):
+            return "Add your home town in settings and the office address on the offer first."
+        try:
+            miles, minutes = offers.drive(s["home"], old["location"])
+        except Exception as e:
+            return f"Couldn't look up the distance ({str(e)[:120]}). You can type the miles and minutes in instead."
+        old.update(miles=miles, minutes=minutes)
+        msg = f"{old['company']}: {miles:g} miles, about {minutes} minutes each way without traffic."
+    else:
+        return "Unknown action."
+    try:
+        offers.save(home, data)
+    except OSError as e:
+        return f"Couldn't save: {e}"
+    return msg
+
+
+def digest_threshold(p):
+    return int((p.get("search") or {}).get("min_match") or 40)
+
+
+def digest_fit(r):
+    return r["fit"]
+
+
+def digest_page(p, flash=""):
+    return shell("Morning digest", digest.page(config.home(), db(), p, digest_threshold(p), digest_fit, salary_str, flash),
+                 page="digest")
 
 
 def progress_page(p, flash=""):
@@ -903,6 +1035,7 @@ def progress_page(p, flash=""):
         f'<div class="card row"><div><div class="t"><a href="/job?id={urllib.parse.quote(r["id"])}">{esc(r["title"])}</a></div>'
         f'<div class="mute">{esc(r["company"])} · applied {d} days ago</div></div><div class="btns">'
         f'<a class="b" href="{esc(r["url"])}" target="_blank" rel="noopener">Open listing</a>'
+        f'{drafts.link(r["id"], "followup-draft", "Draft a check-in")}'
         f'{post_btn("/action", {"id": r["id"], "do": "followed", "back": "/progress"}, "I followed up", True)}'
         f'{post_btn("/action", {"id": r["id"], "do": "interview", "back": "/progress"}, "Got an interview")}'
         f'{post_btn("/action", {"id": r["id"], "do": "rejected", "back": "/progress"}, "Mark rejected")}{turn_down_btn({"id": r["id"], "back": "/progress"})}</div></div>'
@@ -962,14 +1095,19 @@ def progress_page(p, flash=""):
     applied_dates = [x[0] for x in con.execute("SELECT applied_at FROM jobs WHERE applied_at IS NOT NULL")]
     goal = week.goal_card(applied_dates, week.goal(p), "/progress")
     thanks = people.thanks_html(people.thank_due(con))
-    body = f"""{flash_html(flash)}{goal}{thanks}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
+    reposts = stats.repost_html(stats.reposted(con), status_label)
+    resumes = p.get("resumes") or []
+    resume_label = lambda i: (resumes[i].get("label") or "Resume " + str(i + 1)) if i is not None and 0 <= i < len(resumes) else "Unknown"
+    rates = stats.rates_html(con, resume_label, lambda t: insights.role_for(t, p.get("target_titles")) or "Other")
+    body = f"""{flash_html(flash)}<p class="mute"><a href="/summary">Weekly summary</a> · <a href="#rates">Response rates</a>
+· <a href="/offers">Offer Evaluation</a> · <a href="/backup">Backup and restore</a></p>{goal}{thanks}{reposts}<div class="card" data-tour="funnel"><h2 style="margin-top:0">Your applications</h2>{bars}
 <p class="mute">Waiting to hear back: {fn["waiting"]} · Rejected: {fn["rejected"]} · Turned down: {fn["declined"]} · No reply after {insights.GHOST_DAYS} days: {fn["ghosted"]}.
 Jobs with no news {insights.GHOST_DAYS} days after you applied or followed up move to <a href="/?s=ghosted">Ghosted</a> on their own.</p></div>
 <h2 data-tour="followups">Follow-ups due ({len(due)})</h2>
 <p class="mute">Applications from {insights.FOLLOW_UP_DAYS}+ days ago that you haven't followed up on. A short, polite note to the
 recruiter or hiring manager often gets a reply. Click <b>I followed up</b> once you've sent it.</p>
 {due_html or '<p class="mute">Nothing due right now.</p>'}
-{interviews_html}{waiting_html}{rejected_html}{declined_html}{STAGE_LIST}"""
+{interviews_html}{waiting_html}{rejected_html}{declined_html}{rates}{STAGE_LIST}"""
     return shell("Progress", body)
 
 
@@ -1133,6 +1271,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(data)
         if u.path == "/progress":
             return self._send(progress_page(p, g("m")))
+        if u.path == "/offers":
+            return self._send(shell("Offer Evaluation", offers.page(offers.load(config.home()), offer_jobs(), g("m")),
+                                    page="offers"))
+        if u.path == "/digest":
+            return self._send(digest_page(p, g("m")))
+        if u.path == "/glossary":
+            return self._send(shell("Glossary", glossary.body(), page="glossary"))
+        if u.path == "/summary":
+            con = db()
+            body = stats.summary_html(stats.summary(con), len(insights.follow_ups_due(con)),
+                                      len(people.thank_due(con)), week.goal(p), nice_date)
+            return self._send(shell("Weekly summary", body, page="summary"))
+        if u.path == "/backup":
+            return self._send(shell("Backup and restore", backup.page(config.home(), g("m")), page="backup"))
+        if u.path == "/backup/download":
+            data = backup.make_zip(config.home())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{backup.filename()}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            return self.wfile.write(data)
         if u.path == "/usajobs":
             return self._send(usajobs_page(p, g("m")))
         if u.path == "/answers":
@@ -1146,7 +1306,8 @@ class Handler(BaseHTTPRequestHandler):
             wp = g("wp") if g("wp") in ("remote", "hybrid", "onsite") else ""
             return self._send(list_page(p, s if s in STATUSES else "new", wp, mf,
                                         g("sort") if g("sort") in ("fit", "fresh", "now") else "match", g("m"), g("miss"),
-                                        g("new") == "1", freshness.days_from(g("age"), None) if g("age") else None))
+                                        g("new") == "1", freshness.days_from(g("age"), None) if g("age") else None,
+                                        g("q")[:200]))
         self._send("Not found", 404)
 
     def do_POST(self):
@@ -1155,6 +1316,8 @@ class Handler(BaseHTTPRequestHandler):
         if origin and not origin.startswith((f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")):
             return self._send("Forbidden", 403)
         n = int(self.headers.get("Content-Length", 0))
+        if self.path == "/backup/restore":
+            return self._restore(origin, n)
         if n > MAX_UPLOAD:
             return self._send("That file is too large (10 MB max).", 413)
         raw = self.rfile.read(n)
@@ -1220,6 +1383,36 @@ class Handler(BaseHTTPRequestHandler):
                                   if started else "A search is already running.")
         if self.path == "/add":
             return self._add_job(p, g)
+        if self.path in ("/saved/add", "/saved/use", "/saved/delete"):
+            return self._saved_search(p, g)
+        if self.path.startswith("/offers/"):
+            return self._redirect("/offers", offers_post(self.path, form))
+        if self.path == "/company/lookup":
+            con = db()
+            r = con.execute("SELECT * FROM jobs WHERE id=?", (g("id"),)).fetchone()
+            if not r:
+                return self._send("Job not found", 404)
+            info = company.lookup(con, company_key(r["company"]), r["company"], r["apply_url"] or r["url"])
+            return self._send(company.body(info, r["company"], company.clean_name(r["company"])))
+        if self.path == "/digest/settings":
+            cfg = digest.load(config.home())
+            cfg.update(notify=g("notify") == "1", email=g("email") == "1",
+                       top=int(offers.num(g("top"), 10, 1, 50)), min_match=int(offers.num(g("min_match"), 0, 0, 100)),
+                       smtp_host=re.sub(r"[^A-Za-z0-9.-]", "", g("smtp_host"))[:80] or "smtp.gmail.com")
+            digest.save(config.home(), cfg)
+            return self._redirect("/digest", "Saved.")
+        if self.path == "/digest/test":
+            home, cfg = config.home(), digest.load(config.home())
+            since = cfg.get("last_since") or (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).isoformat()
+            rows = digest.pick(db(), since, cfg, digest_threshold(p))
+            page = digest.render(rows, len(rows), digest_fit, salary_str, "test")
+            try:
+                to = digest.send_email(cfg, p, digest.password(home), "Job Hunter: test digest",
+                                       digest.text_version(rows, digest_fit, salary_str), page)
+                msg = f"Test email sent to {to}. Check your inbox (and spam, the first time)."
+            except Exception as e:
+                msg = f"The test email didn't go through: {str(e)[:200]}"
+            return self._redirect("/digest", msg)
         back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
         if self.path == "/goal":
             try:
@@ -1375,6 +1568,48 @@ class Handler(BaseHTTPRequestHandler):
             draft_letters(p, job_id=jid)
             msg = "Cover letter rewritten."
         self._redirect(back, msg)
+
+    def _restore(self, origin, n):
+        """Put a backup back. Only this page may do it (a form on another site can't replace your data)."""
+        if not origin:
+            return self._send("Forbidden", 403)
+        if n > backup.MAX_UPLOAD:
+            return self._send("That file is too big to be a Job Hunter backup.", 413)
+        ctype = self.headers.get("Content-Type", "")
+        if not ctype.startswith("multipart/form-data"):
+            return self._redirect("/backup", "Choose a backup file first.")
+        _, files = parse_multipart(ctype, self.rfile.read(n))
+        ok, msg = backup.restore(config.home(), (files.get("file") or ("", b""))[1])
+        return self._redirect("/backup", msg)
+
+    def _saved_search(self, p, g):
+        """Save, switch to or delete a named Jobs page setup (filters, keywords, pay range, government-jobs state)."""
+        home, s = config.home(), p.setdefault("search", {})
+        back = g("back") if g("back").startswith("/") and not g("back").startswith("//") else "/"
+        try:
+            if self.path == "/saved/add":
+                msg = backup.save_search(home, g("name"), g("view"), config.pay_target(p), config.pay_cap(p),
+                                         s.get("gov_state", ""))
+                return self._redirect(backup.clean_view(g("view")) + "#saved-nav", msg)
+            if self.path == "/saved/delete":
+                return self._redirect(back + "#saved-nav", backup.delete_search(home, g("name")))
+        except OSError as e:
+            return self._redirect(back, f"Couldn't change saved searches: {e}")
+        found = backup.find(home, g("name"))
+        if not found:
+            return self._redirect("/", "That saved search no longer exists.")
+        lo, hi = max(0, int(found.get("pay_min") or 0)), max(0, int(found.get("pay_max") or 0))
+        gov = str(found.get("gov_state") or "").upper()
+        changed = (lo, hi, gov) != (config.pay_target(p), config.pay_cap(p), s.get("gov_state", ""))
+        msg = f"Switched to “{found['name']}”."
+        if changed:
+            s["min_salary"], s["max_salary"] = min(lo, config.PAY_MAX), (hi if hi and hi >= lo else 0)
+            s["gov_state"] = gov if gov in US_STATES else ""
+            config.save_profile(p)
+            dropped = rescore(p)
+            if dropped:
+                msg += f" Removed {dropped} new job{'s' if dropped != 1 else ''} that no longer fit."
+        return self._redirect(backup.clean_view(found.get("view")), msg)
 
     def _welcome_post(self, p, form):
         """Save one step of the setup walkthrough and go on to the next."""

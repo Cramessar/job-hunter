@@ -183,8 +183,18 @@ class FreshnessTests(unittest.TestCase):
         self.assertTrue(fresh.within({"posted": ago(80)}, 0, NOW))
         self.assertEqual(fresh.days_from("14"), 14)
         self.assertEqual(fresh.days_from("bogus"), fresh.DEFAULT_DAYS)
-        self.assertIn("Posted yesterday", fresh.tag({"posted": ago(1)}, NOW))
-        self.assertIn("Found today", fresh.tag({"posted": None, "first_seen": ago(0)}, NOW))
+        self.assertIn("Posted 1 day ago", fresh.tag({"posted": ago(1)}, NOW))
+        self.assertIn("Found under an hour ago", fresh.tag({"posted": None, "first_seen": ago(0)}, NOW))
+
+    def test_hours_then_days(self):
+        hrs = lambda h: (NOW - dt.timedelta(hours=h)).isoformat()
+        self.assertIn("Posted 5h ago", fresh.tag({"posted": hrs(5)}, NOW))
+        self.assertIn("Posted 23h ago", fresh.tag({"posted": hrs(23.5)}, NOW))
+        self.assertIn("Posted 1 day ago", fresh.tag({"posted": hrs(30)}, NOW))
+        self.assertIn("Posted 3 days ago", fresh.tag({"posted": hrs(75)}, NOW))
+        # a date with no time of day: no guessing at hours
+        self.assertIn("Posted today", fresh.tag({"posted": NOW.date().isoformat()}, NOW))
+        self.assertIn("Posted 2 days ago", fresh.tag({"posted": (NOW.date() - dt.timedelta(days=2)).isoformat()}, NOW))
 
 
 if __name__ == "__main__":
