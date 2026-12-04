@@ -14,6 +14,7 @@ import html
 import os
 import re
 
+from . import config
 from . import skills as sk
 
 esc = html.escape
@@ -70,14 +71,25 @@ def frame(step, reached, body, flash_html="", next_link=True, first_run=False):
             f'<div class="wnav">{back}<span class="btns" style="margin:0">{nxt}{skip}</span></div>')
 
 
+NEXT_LOCAL = ("Next, check your contact details in My profile (they fill in applications), then search. The first "
+              "search takes a minute or two. Job Hunter fills in applications for you to check, and you always click "
+              "Submit yourself.")
+NEXT_DOCKER = ("Next, check your contact details in My profile (they go into your cover letters), then search. The "
+               "first search takes a minute or two. Then open a job, check its cover letter, and click Open listing "
+               "to apply on the company's site.")
+
+
 # --------------------------------------------------------------------------- step 1: resumes
 
 def resumes_step(p):
     resumes = (p or {}).get("resumes") or []
+    applying = ("and links to the application on the company's site. Pre-fill (filling in the form for you) "
+                "needs Job Hunter running outside Docker, so here you apply on the site yourself."
+                if config.IN_CONTAINER else
+                "and fills in the application for you to check and submit yourself. It never clicks Submit.")
     intro = ("<p>Welcome! Job Hunter reads your resume, searches job boards and company career sites for jobs "
-             "that fit, scores each one, drafts a cover letter, and fills in the application for you to check and "
-             "submit yourself. It never clicks Submit. Five short steps get you started; you can skip any of them "
-             "and change everything later in <b>My profile</b>.</p>") if not resumes else ""
+             f"that fit, scores each one, drafts a cover letter, {applying} Five short steps get you started; you "
+             "can skip any of them and change everything later in <b>My profile</b>.</p>") if not resumes else ""
     have = ""
     if resumes:
         rows = "".join(
@@ -94,7 +106,7 @@ def resumes_step(p):
     extra = ("Have different resumes for different kinds of jobs? Upload each one and name it."
              if resumes else "If you have more than one kind of resume, upload one now and add the others after.")
     upload = f"""<div class="card"><h2 style="margin-top:0">{heading}</h2>
-<p class="mute">Word (.docx), PDF or text. It stays on this computer, in the <code>my-data</code> folder. {extra}</p>
+<p class="mute">Word (.docx), PDF or text. It stays {config.data_place()}. {extra}</p>
 <form method="post" action="/upload" enctype="multipart/form-data">
 <input type="hidden" name="next" value="/welcome?step=1">
 <input type="file" name="resume" accept=".docx,.pdf,.txt,.md" required>
@@ -243,8 +255,7 @@ def finish_step(p):
 {f'<li><b>Skipping titles with:</b> {esc(", ".join(s.get("exclude_words")))}</li>' if s.get("exclude_words") else ""}
 <li><b>Skills:</b> {len(p.get("skills") or [])} ({esc(", ".join(sk.display(x) for x in (p.get("skills") or [])[:10]))}{"…" if len(p.get("skills") or []) > 10 else ""})</li>
 </ul>
-<p class="mute">Next, check your contact details in My profile (they fill in applications), then search. The first
-search takes a minute or two. Job Hunter fills in applications for you to check, and you always click Submit yourself.</p>
+<p class="mute">{NEXT_DOCKER if config.IN_CONTAINER else NEXT_LOCAL}</p>
 <form method="post" action="/welcome/finish" class="btns">
 <button class="p" name="then" value="search">Finish and search for jobs</button>
 <button name="then" value="profile">Finish and check My profile</button></form></div>"""

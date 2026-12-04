@@ -47,8 +47,6 @@ PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
 # Address the server listens on. Only your own computer by default; the Docker image sets 0.0.0.0 so the
 # port can be published, and docker-compose.yml publishes it on 127.0.0.1 only.
 HOST = os.environ.get("JOBHUNTER_HOST", "127.0.0.1")
-# Set inside the Docker image: there is no screen there, so no browser window can open.
-IN_CONTAINER = os.environ.get("JOBHUNTER_CONTAINER") == "1"
 MAX_UPLOAD = 10 * 1024 * 1024
 SEARCH = {"running": False, "log": [], "finished": None, "started": None}
 _SEARCH_LOCK = threading.Lock()
@@ -208,7 +206,7 @@ def flash_html(msg):
 # --------------------------------------------------------------------------- setup / profile
 
 UPLOAD_FORM = """<div class="card"><h2 style="margin-top:0">{heading}</h2>
-<p class="mute">Word (.docx), PDF or text. It stays on this computer, in the <code>my-data</code> folder.
+<p class="mute">Word (.docx), PDF or text. It stays {where}.
 {extra}</p>
 <form method="post" action="/upload" enctype="multipart/form-data">
 <input type="file" name="resume" accept=".docx,.pdf,.txt,.md" required>
@@ -314,7 +312,7 @@ which resume goes with which job, and tick your skills, one step at a time.</spa
 <div class="card" id="resumes" data-tour="resumes"><h2 style="margin-top:0">Resumes</h2><ul>{resumes or '<li class="mute">None yet</li>'}</ul>
 <p class="mute" style="margin:0 0 8px"><a href="/welcome?step=1">Rename your resumes</a> ·
 <a href="/welcome?step=3">Choose which resume goes with which job</a></p>
-<details><summary>Add another resume</summary>{UPLOAD_FORM.format(heading="Upload another version", extra="For each job, the app uses the resume that covers the most of the skills it asks for.")}</details></div>
+<details><summary>Add another resume</summary>{UPLOAD_FORM.format(heading="Upload another version", where=config.data_place(), extra="For each job, the app uses the resume that covers the most of the skills it asks for.")}</details></div>
 <form method="post" action="/settings">
 <div class="card" data-tour="looking-for"><h2 style="margin-top:0">What to look for</h2>
 <label>Job titles you want (one per line)</label><textarea name="target_titles">{esc(_lines(p.get("target_titles")))}</textarea>
@@ -375,8 +373,8 @@ def usajobs_page(p, flash=""):
     body = f"""{flash_html(flash)}
 <div class="card"><h2 style="margin-top:0">Set up USAJOBS (federal government jobs)</h2>
 <p>USAJOBS is the official site for US federal jobs. Searching it needs a little extra setup: <b>your own free API key</b>.
-Each person who uses Job Hunter requests their own key; keys aren't shared. Your key is saved only in your
-<code>my-data</code> folder on this computer, which is never uploaded to GitHub.</p>
+Each person who uses Job Hunter requests their own key; keys aren't shared. Your key is saved only {config.data_place()},
+which is never uploaded to GitHub.</p>
 <p><b>Status: {status}</b></p>
 <ol>
 <li><b>Request a key.</b> Open <a href="https://developer.usajobs.gov/apirequest/" target="_blank" rel="noopener">developer.usajobs.gov/apirequest</a>,
@@ -1551,7 +1549,7 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()
             msg = "Noted that you followed up."
-        elif action == "fill" and IN_CONTAINER:
+        elif action == "fill" and config.IN_CONTAINER:
             msg = ("Pre-fill opens a browser window, which can't happen inside Docker. Click Open listing to apply "
                    "on the company's site, then Mark applied here. To use pre-fill, run Job Hunter without Docker.")
         elif action == "fill":
@@ -1799,7 +1797,7 @@ def serve(open_browser=True):
     srv = QuietHTTPServer((HOST, PORT), Handler)
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Job Hunter is running at {url}  (press Ctrl+C to stop)", flush=True)
-    if open_browser and not IN_CONTAINER:
+    if open_browser and not config.IN_CONTAINER:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()

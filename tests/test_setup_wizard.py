@@ -184,5 +184,32 @@ class PickResumeTests(unittest.TestCase):
         self.assertEqual(pick_resume("Registered Nurse", "epic and bls", p, self.RESUMES), 1)
 
 
+
+class DockerTextTests(unittest.TestCase):
+    """In the Docker image the walkthrough names the Docker volume and doesn't promise pre-fill."""
+
+    def pages(self):
+        from jobhunter import wizard
+        p = config._merge(config.DEFAULT_PROFILE, {})
+        return wizard.resumes_step(p) + wizard.finish_step(p)
+
+    def test_text_outside_and_inside_docker(self):
+        orig = config.IN_CONTAINER
+        try:
+            config.IN_CONTAINER = False
+            local = self.pages()
+            config.IN_CONTAINER = True
+            docker = self.pages()
+        finally:
+            config.IN_CONTAINER = orig
+        self.assertIn("<code>my-data</code> folder", local)
+        self.assertIn("fills in the application for you", local)
+        self.assertNotIn("Docker", local)
+        self.assertIn("<code>jobhunter-data</code>", docker)
+        self.assertNotIn("my-data", docker)
+        self.assertNotIn("fills in", docker)
+        self.assertIn("Open listing", docker)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -428,15 +428,15 @@ class AppFlowTests(unittest.TestCase):
         from jobhunter import web
         if config.load_profile() is None:
             config.save_profile(profile_from_sample())
-        orig_flag, orig_popen = web.IN_CONTAINER, web.subprocess.Popen
+        orig_flag, orig_popen = config.IN_CONTAINER, web.subprocess.Popen
         launched = []
         try:
-            web.IN_CONTAINER = True
+            config.IN_CONTAINER = True
             web.subprocess.Popen = lambda *a, **kw: launched.append(a)
             page = self.post("/action", urllib.parse.urlencode({"id": "greenhouse:x", "do": "fill"}).encode(),
                              "application/x-www-form-urlencoded")
         finally:
-            web.IN_CONTAINER, web.subprocess.Popen = orig_flag, orig_popen
+            config.IN_CONTAINER, web.subprocess.Popen = orig_flag, orig_popen
         self.assertIn("can&#x27;t happen inside Docker", page)
         self.assertEqual(launched, [])
 

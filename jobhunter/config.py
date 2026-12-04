@@ -14,6 +14,17 @@ UA = "JobHunter/2.0 (open-source personal job search tool)"
 
 _home = None
 
+# Set inside the Docker image (see Dockerfile). There, data lives in a Docker volume, not in my-data/,
+# and pre-fill can't open a browser window.
+IN_CONTAINER = os.environ.get("JOBHUNTER_CONTAINER") == "1"
+
+
+def data_place():
+    """Where your files are kept, for page text (HTML): "on this computer, in the my-data folder"."""
+    if IN_CONTAINER:
+        return "on this computer, in Job Hunter's Docker volume (<code>jobhunter-data</code>)"
+    return "on this computer, in the <code>my-data</code> folder"
+
 
 def home():
     """The personal data folder. Created on first use."""
