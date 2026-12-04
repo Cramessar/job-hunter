@@ -1,0 +1,23 @@
+# Keep personal data and local clutter out of the image
+my-data/
+backups/
+*.db
+*.csv
+*.log
+offers.json
+digest.json
+digest.html
+digest_password.txt
+saved_searches.json
+.env
+.git/
+.github/
+tests/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+start-*.sh
+start-*.command
+start-*.bat

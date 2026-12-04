@@ -1,0 +1,23 @@
+# Start:  docker compose up -d     then open http://localhost:8765
+# Stop:   docker compose down       (your data stays in the jobhunter-data volume)
+services:
+  job-hunter:
+    build: .
+    image: job-hunter
+    container_name: job-hunter
+    restart: unless-stopped
+    ports:
+      # Published on 127.0.0.1 only, so the app is reachable from this computer and nowhere else.
+      # The two port numbers must match: the app only accepts form posts from its own address.
+      - "127.0.0.1:${JOBHUNTER_PORT:-8765}:${JOBHUNTER_PORT:-8765}"
+    environment:
+      JOBHUNTER_PORT: ${JOBHUNTER_PORT:-8765}
+      # Optional: put these in a .env file next to this one (it is never committed).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      JOBHUNTER_SMTP_PASSWORD: ${JOBHUNTER_SMTP_PASSWORD:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - jobhunter-data:/data
+
+volumes:
+  jobhunter-data:

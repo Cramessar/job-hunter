@@ -44,6 +44,11 @@ from .store import (company_key, INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, 
                     salary_str, set_interview, set_status)
 
 PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
+# Address the server listens on. Only your own computer by default; the Docker image sets 0.0.0.0 so the
+# port can be published, and docker-compose.yml publishes it on 127.0.0.1 only.
+HOST = os.environ.get("JOBHUNTER_HOST", "127.0.0.1")
+# Set inside the Docker image: there is no screen there, so no browser window can open.
+IN_CONTAINER = os.environ.get("JOBHUNTER_CONTAINER") == "1"
 MAX_UPLOAD = 10 * 1024 * 1024
 SEARCH = {"running": False, "log": [], "finished": None, "started": None}
 _SEARCH_LOCK = threading.Lock()
@@ -1546,6 +1551,9 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()
             msg = "Noted that you followed up."
+        elif action == "fill" and IN_CONTAINER:
+            msg = ("Pre-fill opens a browser window, which can't happen inside Docker. Click Open listing to apply "
+                   "on the company's site, then Mark applied here. To use pre-fill, run Job Hunter without Docker.")
         elif action == "fill":
             log = open(config.path("fill.log"), "a", encoding="utf-8")
             log.write(f"\n===== {now}  fill {jid} =====\n")
@@ -1788,10 +1796,10 @@ def unused_resume_path(filename):
 
 
 def serve(open_browser=True):
-    srv = QuietHTTPServer(("127.0.0.1", PORT), Handler)
+    srv = QuietHTTPServer((HOST, PORT), Handler)
     url = f"http://127.0.0.1:{PORT}/"
-    print(f"Job Hunter is running at {url}  (press Ctrl+C to stop)")
-    if open_browser:
+    print(f"Job Hunter is running at {url}  (press Ctrl+C to stop)", flush=True)
+    if open_browser and not IN_CONTAINER:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
