@@ -84,6 +84,31 @@ python -m playwright install chromium
 
 On a Mac, use `pip3` and `python3`. The extras are optional: without them the app still finds and scores jobs, but it can't read PDF resumes, pre-fill forms, or use Claude for cover letters.
 
+## Run it in Docker (optional)
+
+If you'd rather not install Python, you can run Job Hunter in a container with [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, Mac) or Docker Engine (Linux). In the project folder, run:
+
+```
+docker compose up -d
+```
+
+Then open <http://localhost:8765>. The first start builds the image, which takes a minute or two.
+
+- **Stop it:** `docker compose down`. Your data stays in a Docker volume called `jobhunter-data`, so the next `docker compose up -d` picks up where you left off. `docker compose down -v` deletes that volume and everything in it.
+- **Update it:** after pulling or downloading a new version, run `docker compose up -d --build`.
+- **Only your computer can reach it.** The port is published on `127.0.0.1` only, so other computers on your network can't open the app.
+- **Claude cover letters and email digest:** put your keys in a file called `.env` next to `docker-compose.yml` (it is never committed), then run `docker compose up -d` again:
+  ```
+  ANTHROPIC_API_KEY=sk-ant-...
+  JOBHUNTER_SMTP_PASSWORD=your-app-password
+  TZ=America/New_York
+  ```
+  `TZ` sets your time zone, so "posted today" and "new since yesterday" match your clock. Without it the container uses UTC.
+- **A different port:** add `JOBHUNTER_PORT=8800` to `.env` and open <http://localhost:8800>.
+- **Run a command:** `docker compose exec job-hunter python main.py find` (or `export`, `rescore`, `morning`). A file you export is saved in the data volume; copy it out with `docker compose cp job-hunter:/data/applications.csv .`
+- **Morning search:** the container can't set up a scheduled task on your computer. Schedule `docker compose exec -T job-hunter python main.py morning` with Task Scheduler (Windows) or `crontab -e` (Mac, Linux) instead. Run it from the project folder, or add `-f /path/to/docker-compose.yml`.
+- **Pre-fill doesn't work in Docker.** It opens a browser window, and a container has no screen to show one on. Everything else works: searching, scoring, cover letters, tracking and backups. To use pre-fill, install Job Hunter the usual way. You can carry your data over with **Backup and restore** in the app.
+
 ## First run
 
 Double-click **`start-windows.bat`** (Windows) or **`start-mac.command`** (Mac), or run:

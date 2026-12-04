@@ -16,3 +16,6 @@ offers.json
 digest.json
 digest.html
 digest_password.txt
+
+# Docker: API keys and passwords for docker compose
+.env
